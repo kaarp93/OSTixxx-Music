@@ -445,7 +445,11 @@ class SnesSpc {
         if (ramDisable) return 0x5a
         return ram[ad].toInt() and 0xFF
     }
-    private fun writeRam(ad: Int, d: Int) { if (ramWritable && !ramDisable) ram[ad] = d.toByte() }
+    private fun writeRam(ad: Int, d: Int) { if (ramWritable && !ramDisable) { ram[ad] = d.toByte(); alEscriure?.invoke(ad, d) } }
+    /** Per a l'analitzador de SNES: rep cada escriptura a la RAM de l'SPC700 (adreça, valor). Null = res (el cas normal). */
+    @JvmField var alEscriure: ((Int, Int) -> Unit)? = null
+    /** Per a l'analitzador de SNES: adreça de la instrucció següent de l'SPC700. */
+    val pcAra: Int get() = pc
 
     // Mode de prova (només per als tests): memòria plana i registre dels accessos (tipus 0 = idle, 1 = lectura, 2 = escriptura)
     var plain = false; var traza: IntArray? = null; var trazaN = 0

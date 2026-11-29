@@ -146,20 +146,31 @@ object AnalitzadorSnes {
         val refs = RegistreDrivers.driversDeRom(SistemaDriver.SNES, bytes)
         if (refs.isNotEmpty()) sb.append("Driver existent: ").append(refs.joinToString { it.nom }).append('\n')
         val spc = SnesSpc(); val bus = SnesPrincipal(rom, spc); val cpu = Cpu65816(bus)
+        var fase = 0; var vistIpl = false; var entrada = -1; val escrit = BooleanArray(0x10000); val escr = ArrayList<Int>()
         val out = ShortArray(64)
         try {
             cpu.reset()
+            var acc = 0.0
+            // Carregadors propis (SMT2): quan el programa pujat per la ROM d'arrencada rep més dades pels ports i les escriu a la RAM, es registren les escriptures
+            // (fase 1) fins que l'SPC700 salta a executar alguna cosa que hi ha escrit (l'entrada del motor de debò; fase 2).
+            spc.alEscriure = { ad, v -> if (fase == 1) { escrit[ad] = true; escr.add((ad shl 8) or (v and 255)) } }
             for (f in 0 until frames) {
                 bus.frame = f; bus.vblank = true; bus.nmiFlag = true
                 // el joc surt de la pantalla de títol amb Start/A a intervals
                 bus.joy = if (f % 240 in 120..128) 0x1080 else 0
                 if (bus.nmitimen and 0x80 != 0) cpu.nmi()
+                // CPU i SPC700 intercalats instrucció a instrucció (unes 0,4 de l'SPC700 per cada una de la CPU, la proporció de velocitats de la consola): hi ha jocs que
+                // esperen una resposta que l'SPC700 només deixa als ports uns quants cicles (el SMT2: el ressò de l'ordre d'execució de la ROM d'arrencada, que el seu
+                // carregador esborra just en començar). Amb l'SPC700 a blocs de mostres la resposta desapareix abans que la CPU la llegeixi.
                 var n = 0
                 while (n < 14000) {
                     if (n >= 3000) bus.vblank = false
-                    for (k in 0 until 128) cpu.pas()
-                    n += 128
-                    spc.executa(out, 5)
+                    cpu.pas(); n++
+                    acc += 0.4
+                    while (acc >= 1.0) {
+                        spc.provaPas(); acc -= 1.0
+                        if (fase < 2) { val p = spc.pcAra; if (p >= 0xFFC0) vistIpl = true else if (fase == 0 && vistIpl) fase = 1 else if (fase == 1 && escrit[p]) { entrada = p; fase = 2; spc.alEscriure = null } }
+                    }
                 }
             }
         } catch (e: Throwable) { sb.append("La CPU s'ha aturat al frame %d (PC %02X:%04X): %s\n".format(bus.frame, cpu.pbr, cpu.pc, e.message ?: e.javaClass.simpleName)) }
@@ -173,20 +184,44 @@ object AnalitzadorSnes {
             if (p1 != 0) { cur = Bloc(adr); blocs.add(cur); cnt = 0; comencat = true } else { exec = adr; inici = ix + 1; break }
         }
         ultim = Resultat(blocs.map { it.adr to it.dades.toByteArray() }, exec, if (exec >= 0) bus.xocs.subList(inici, bus.xocs.size).toList() else emptyList())
-        val codis: List<Int> = if (exec >= 0 && proba && blocs.isNotEmpty() && blocs.all { cercaRom(rom.d, it.dades.toByteArray()) >= 0 }) proba(blocs.map { it.adr to it.dades.toByteArray() }, exec) else emptyList()
+        spc.alEscriure = null
+        // Trams contigus escrits pel carregador propi (de 16 bytes o més); el contingut és el de la RAM al final de la fase 1 (l'últim valor escrit a cada adreça)
+        val propis = ArrayList<Pair<Int, ByteArray>>()
+        if (entrada >= 0) {
+            val fet = BooleanArray(0x10000); val ram = IntArray(0x10000) { -1 }
+            for (x in escr) ram[x shr 8] = x and 255
+            var a = 0
+            while (a < 0x10000) {
+                if (ram[a] < 0 || fet[a]) { a++; continue }
+                var b = a; while (b < 0x10000 && ram[b] >= 0) { fet[b] = true; b++ }
+                if (b - a >= 16) propis.add(a to ByteArray(b - a) { ram[a + it].toByte() })
+                a = b
+            }
+        }
         sb.append("Pujada de so: ${blocs.size} blocs").append(if (exec >= 0) ", execució a SPC \$%04X\n".format(exec) else " (sense execució: el joc no ha arribat a arrencar el motor)\n")
-        val auto = StringBuilder()
         for (b in blocs) {
             val d = b.dades.toByteArray(); val pos = cercaRom(rom.d, d)
-            sb.append("  SPC \$%04X, %d bytes, %s\n".format(b.adr, d.size, if (pos >= 0) "a la ROM, posició \$%X" .format(pos) else "NO és a la ROM tal qual (comprimit o muntat per codi)"))
-            if (pos >= 0) auto.append("%X:%X:%X;".format(pos, b.adr, d.size))
+            sb.append("  SPC \$%04X, %d bytes, %s\n".format(b.adr, d.size, if (pos >= 0) "a la ROM, posició \$%X".format(pos) else "NO és a la ROM tal qual (comprimit o muntat per codi)"))
         }
+        // Blocs del driver: els de la ROM d'arrencada o, si el programa pujat és un carregador propi, el que aquest ha escrit i on ha saltat
+        var blocsDrv: List<Pair<Int, ByteArray>> = blocs.map { it.adr to it.dades.toByteArray() }
+        var execDrv = exec
+        if (entrada >= 0) {
+            val tot = propis.sumOf { it.second.size }
+            sb.append("Carregador propi: ha escrit ${propis.size} trams (%d bytes) i ha saltat a SPC \$%04X\n".format(tot, entrada))
+            for ((ad, d) in propis) { val pos = cercaRom(rom.d, d); sb.append("  SPC \$%04X, %d bytes, %s\n".format(ad, d.size, if (pos >= 0) "a la ROM, posició \$%X".format(pos) else "NO és a la ROM tal qual")) }
+            blocsDrv = propis; execDrv = entrada
+        }
+        val posicions = blocsDrv.map { cercaRom(rom.d, it.second) }
+        val totsRom = blocsDrv.isNotEmpty() && posicions.all { it >= 0 }
+        val codis: List<Int> = if (execDrv >= 0 && proba && totsRom) proba(blocsDrv, execDrv) else emptyList()
         if (exec >= 0) {
             val ords = bus.xocs.subList(inici, bus.xocs.size)
             sb.append("Ordres als ports després d'arrencar el motor: ${ords.size}. Les primeres:\n")
             for (s in ords.take(40)) sb.append("  frame %4d: %02X %02X %02X %02X\n".format(s[0], s[1], s[2], s[3], s[4]))
+            if (!totsRom) sb.append("No es pot fer driver: alguna part del programa de so no és a la ROM tal qual\n")
             sb.append("Cançons que sonen en posar-hi un codi al port 0 (sondeig en fred): %d%s\n".format(codis.size, if (codis.isEmpty()) "" else " (" + codis.take(40).joinToString(" ") { "%02X".format(it) } + (if (codis.size > 40) " …" else "") + ")"))
-            if (codis.isNotEmpty()) sb.append("AUTO_SNES crc=%08X blocs=%s exec=%X port=0 codis=%s\n".format(crc, auto.toString().trimEnd(';'), exec, codis.joinToString(",") { "%X".format(it) }))
+            if (codis.isNotEmpty()) sb.append("AUTO_SNES crc=%08X blocs=%s exec=%X port=0 codis=%s\n".format(crc, blocsDrv.indices.joinToString(";") { "%X:%X:%X".format(posicions[it], blocsDrv[it].first, blocsDrv[it].second.size) }, execDrv, codis.joinToString(",") { "%X".format(it) }))
         }
         return sb.toString()
     }
