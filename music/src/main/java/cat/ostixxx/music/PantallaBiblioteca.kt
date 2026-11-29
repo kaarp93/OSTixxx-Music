@@ -44,7 +44,8 @@ internal object RevisioAuto { var activa = false }
 /** Fila d'un àlbum o llista: portada, títol i subtítol (tipus o consola · cançons). */
 @Composable
 fun FilaAlbum(e: Emissora, toc: () -> Unit) {
-    Row(Modifier.fillMaxWidth().premsable(0.98f, vibra = false) { toc() }.padding(horizontal = 20.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+    val nav = LocalNav.current
+    Row(Modifier.fillMaxWidth().premsable(0.98f, vibra = false, llarg = { nav.obreMenuAlbum(e.nom) }) { toc() }.padding(horizontal = 20.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         Portada(e, Modifier.size(58.dp), Formes.petita)
         Column(Modifier.weight(1f)) {
             Tx(titolAlbum(e), Tipus.cosFort, M.text, linies = 2)

@@ -46,7 +46,13 @@ object EstatRepro {
         batecMax = si?.batecMax?.takeIf { it > 0.0 }?.toInt() ?: -1
         senseEfectes = RadioMotor.senseEfectes
         Comparacio.sincronitza()
+        // última cançó (per a «Continua» a l'Inici quan l'app es torna a obrir): només s'escriu quan canvia
+        if (sonant && joc.isNotEmpty() && (joc != desatJoc || seq != desatSeq)) {
+            desatJoc = joc; desatSeq = seq
+            cat.gbdsmixxx.App.env.putStr("ultima_joc", joc); cat.gbdsmixxx.App.env.putInt("ultima_seq", seq)
+        }
     }
+    private var desatJoc = ""; private var desatSeq = -1
 }
 
 /**

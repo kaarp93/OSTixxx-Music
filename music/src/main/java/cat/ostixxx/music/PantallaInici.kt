@@ -58,6 +58,7 @@ fun Inici(b: Biblioteca, triaFitxers: () -> Unit, triaCarpeta: () -> Unit) {
         if (d.albums.isEmpty()) BuitImporta(triaFitxers, triaCarpeta)
         else LazyColumn(Modifier.fillMaxSize(), state = scrollRecordat("pestanya:0"), contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(26.dp)) {
             if (EstatRepro.sonant) item(key = "continua", contentType = "continua") { ContinuaEscoltant(b, d) }
+            else item(key = "continua", contentType = "continua") { ContinuaUltima(b) }
             if (d.top != null || d.mes.isNotEmpty()) item(key = "mes", contentType = "seccio") {
                 Seccio(t("Més reproduïdes")) {
                     val l = listOfNotNull(d.top) + d.mes
@@ -96,6 +97,30 @@ private fun ContinuaEscoltant(b: Biblioteca, d: DadesInici) {
     }
 }
 
+/** Quan no sona res: la targeta gran amb l'última cançó que ha sonat; tocar-la la torna a fer sonar (amb la resta del seu àlbum o llista). */
+@Composable
+private fun ContinuaUltima(b: Biblioteca) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val nom = remember(EstatRepro.sonant) { App.env.str("ultima_joc", "") }; val seq = remember(EstatRepro.sonant) { App.env.int("ultima_seq", -1) }
+    val e = remember(b, nom, App.versio) { b.emissores.firstOrNull { it.nom == nom } } ?: return
+    val ids = remember(b, e, App.versio) { EdicioLlista.perSonar(b, e, cat.gbdsmixxx.cancons(b, e)) }
+    val i = ids.indexOf(seq)
+    if (i < 0) return
+    val joc = remember(b, e, seq) { jocDeCanco(b, e, seq) } ?: return
+    val titol = remember(b, e, seq, App.versio) { b.etiq(e, seq) }
+    Row(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(Formes.gran))
+        .background(Brush.horizontalGradient(listOf(M.tint, M.sup))).then(if (M.amoled) Modifier.border(1.dp, M.contorn, RoundedCornerShape(Formes.gran)) else Modifier).premsable(0.97f) { Pl.play(ctx, b, e, ids, i) }.padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Portada(joc, Modifier.size(72.dp), Formes.petita)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Tx(t("Continua escoltant"), Tipus.micro, M.sobreSuau)
+            Tx(titol, Tipus.gran, M.text, linies = 2)
+            Tx(titolAlbum(e), Tipus.petit, M.tenu)
+        }
+        Icona(CamiIcones.PLAY, M.accent, 32.dp)
+    }
+}
+
 /** Secció de l'Inici: títol gran i, a sota, el carrusel. */
 @Composable
 private fun Seccio(titol: String, contingut: @Composable () -> Unit) {
@@ -124,7 +149,8 @@ private fun TargetaLlista(b: Biblioteca, e: Emissora, obre: () -> Unit) {
             out
         }
     }
-    Column(Modifier.width(156.dp).premsable(0.95f, vibra = false) { obre() }, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    val nav = LocalNav.current
+    Column(Modifier.width(156.dp).premsable(0.95f, vibra = false, llarg = { nav.obreMenuAlbum(e.nom) }) { obre() }, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Box(Modifier.size(156.dp).clip(RoundedCornerShape(Formes.mitjana)).background(M.sup)) {
             if (portades.size >= 4) Column { for (r in 0..1) Row { for (c in 0..1) Portada(portades[r * 2 + c], Modifier.size(78.dp), 0.dp) } }
             else if (portades.isNotEmpty()) Portada(portades[0], Modifier.size(156.dp), 0.dp)

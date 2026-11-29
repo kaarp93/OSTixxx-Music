@@ -100,6 +100,10 @@ class EstatNav {
         private set
     fun obreMenu(nom: String, id: Int) { menuCanco = nom to id; pila.obreDialeg(MENU) }
     fun tancaMenu() { pila.tancaDialeg(MENU) }
+    /** Menú de mantenir premut un àlbum o una llista (2026-11-29). */
+    var menuAlbum by mutableStateOf<String?>(null)
+    fun obreMenuAlbum(nom: String) { menuAlbum = nom; pila.obreDialeg(MENU_ALBUM) }
+    fun tancaMenuAlbum() { pila.tancaDialeg(MENU_ALBUM) }
 
     /** Rectangles (en coordenades de l'arrel) de la portada del mini reproductor i de la del reproductor gran: la portada «vola» d'un a l'altre. */
     var rectMini by mutableStateOf<Rect?>(null)
@@ -107,7 +111,7 @@ class EstatNav {
     /** Obertura del reproductor gran (0 tancat, 1 obert), animada amb una molla; es pot arrossegar. */
     val obertura = Animatable(0f)
 
-    companion object { const val MENU = "menu" }
+    companion object { const val MENU = "menu"; const val MENU_ALBUM = "menu_album" }
 }
 
 val LocalNav = staticCompositionLocalOf<EstatNav> { error("EstatNav no és a la composició") }
@@ -177,8 +181,17 @@ fun MusicArrel(triaFitxers: () -> Unit, triaCarpeta: () -> Unit, triaDrivers: ()
                 CompositionLocalProvider(LocalVisTapat provides tapatBase) {
                 Column(Modifier.fillMaxSize().statusBarsPadding().imePadding()) {
                     Box(Modifier.weight(1f).fillMaxWidth()) {
-                        if (b == null || App.carregant) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Carregant() }
-                        else Contingut(nav, b, triaFitxers, triaCarpeta, triaDrivers)
+                        // (2026-11-29) refer la biblioteca ja no tapa la pantalla: es continua fent servir la d'abans i, a dalt, una franja diu què passa
+                        if (b == null) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Carregant() }
+                        else Column(Modifier.fillMaxSize()) {
+                            AnimatedVisibility(visible = App.carregant) {
+                                Row(Modifier.fillMaxWidth().background(M.sup).padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    BarresMusica(M.accent, 16.dp)
+                                    Tx(App.missatge.ifEmpty { t("Actualitzant la biblioteca...") }, Tipus.petit, M.tenu, Modifier.weight(1f))
+                                }
+                            }
+                            Box(Modifier.weight(1f).fillMaxWidth()) { Contingut(nav, b, triaFitxers, triaCarpeta, triaDrivers) }
+                        }
                     }
                     AnimatedVisibility(visible = b != null && EstatRepro.sonant, enter = slideInVertically(Moviment.suau()) { it } + fadeIn(), exit = slideOutVertically(Moviment.suau()) { it } + fadeOut()) {
                         if (b != null) MiniJugador(b)
@@ -189,6 +202,7 @@ fun MusicArrel(triaFitxers: () -> Unit, triaCarpeta: () -> Unit, triaDrivers: ()
                 if (b != null) CompositionLocalProvider(LocalVisTapat provides tapatJugador) { CapaJugador(b) }
                 if (b != null && nav.concert) PantallaConcert(b)
                 if (b != null) MenuCancoArrel(b)
+                if (b != null) MenuAlbumArrel(b)
                 InformeMusic()
                 AvisInicial(M.accent)
             }
