@@ -30,6 +30,7 @@ Cada joc es reconeix pel CRC32 i la mida de la ROM. L'app inclou 110 drivers aut
 - **Mode comparació** de cançons.
 - **Efectes:** EQ de 10 bandes, reverb, chorus, mono/amplada/balanç i limitador, recordats per consola.
 - **Etiquetes i catàleg:** cada pista pot ser Cançó, Sfx, Jingle o Descarta, amb nom i ordre propis.
+- **Analitzador de ROM** (Ajustos > «Importa una ROM per analitzar»): per a Game Boy, GBC i NES troba el driver de so de la ROM; per a SNES executa la ROM amb una CPU 65816, puja el programa de so a l'SPC700 i busca les cançons que ja són dins del que puja, i en crea un driver «Auto (sense validar)».
 - **Còpia de seguretat** `.ostx` de tota la llibreria.
 - **Dades opcionals de libretro** (portades i metadades), només si les actives.
 - **Idiomes:** català, anglès i castellà.

@@ -30,6 +30,7 @@ Each game is recognized by its CRC32 and ROM size. The app includes 110 automati
 - **Comparison mode** for songs.
 - **Effects:** 10-band EQ, reverb, chorus, mono/width/balance, and limiter, remembered per console.
 - **Tags and catalog:** each track can be Song, SFX, Jingle, or Discard, with custom name and order.
+- **ROM analyzer** (Settings > "Import a ROM to analyse"): for Game Boy, GBC and NES it finds the ROM's sound driver; for SNES it runs the ROM on a 65816 CPU, uploads the sound program to the SPC700 and looks for the songs already inside what it uploads, then creates an "Auto (not validated)" driver from them.
 - **Backup** `.ostx` of the entire library.
 - **Optional libretro data** (cover art and metadata), only if you enable it.
 - **Languages:** Catalan, English, and Spanish.

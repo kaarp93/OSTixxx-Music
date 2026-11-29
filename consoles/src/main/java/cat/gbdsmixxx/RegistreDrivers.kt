@@ -119,7 +119,7 @@ object RegistreDrivers {
         val vistos = HashSet<String>()
         fun dePack(e: DriversBin.Entrada, p: DriversBin.Pack, sufixXoc: String) {
             if (!vistos.add(e.origen.codi + ":" + e.clau + ":" + e.revHex)) return
-            val sis = if (e.format == DefDriver.FORMAT_NES) SistemaDriver.NES else SistemaDriver.GB
+            val sis = when (e.format) { DefDriver.FORMAT_NES -> SistemaDriver.NES; DefDriver.FORMAT_SNES -> SistemaDriver.SNES; else -> SistemaDriver.GB }
             val base = (if (e.format == DefDriver.FORMAT_GB && e.crc in ambPoke) "AutoG_" else "Auto_") + "%08X".format(e.crc)
             val nom = reserva(sis, base, if (e.origen == TipusDriver.AUTO) "_" + e.revHex else sufixXoc)
             val ref = DriverRef(sis, e.origen, e.clau, e.revHex, nom, e.titol, subsistemaDe(sis, e.cgb), setOf(e.crc), ordre++)

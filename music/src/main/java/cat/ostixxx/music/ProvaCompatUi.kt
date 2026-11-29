@@ -65,12 +65,19 @@ object ProvaCompatApp {
         fun ok(o: Int) = o + 0x30 <= d.size && (w(o + 0x1C) xor w(o + 0x1E)) == 0xFFFF
         return d.size >= 0x8000 && (ok(0x7FC0) || ok(0xFFC0))
     }
-    /** Si el fitxer és una ROM de SNES, l'analitza (executant-la amb la CPU principal) i torna l'informe; si no, null. Dins d'un fil de fons. */
-    fun analitzaSnes(ctx: Context, uri: android.net.Uri): String? {
+    /**
+     * Si el fitxer és una ROM de SNES, l'analitza (executant-la amb la CPU principal i buscant les cançons que sonen) i torna (informe, si s'ha creat un driver candidat); si no, null.
+     * Si hi ha cançons, el driver surt com a «Auto (sense validar)», igual que els de Game Boy i NES. Dins d'un fil de fons.
+     */
+    fun analitzaSnes(ctx: Context, uri: android.net.Uri): Pair<String, Boolean>? {
         val b = llegeix(ctx, uri) ?: return null
         if (!esSnes(b)) return null
         inicia()
-        return cat.gbdsmixxx.AnalitzadorSnes.analitza(RomsMusica.nomFitxer(ctx, uri) ?: "ROM", b, 1800)
+        var informe = cat.gbdsmixxx.AnalitzadorSnes.analitza(RomsMusica.nomFitxer(ctx, uri) ?: "ROM", b, 1800)
+        val def = try { cat.gbdsmixxx.DriversDef.parseText(informe).firstOrNull { it.format == cat.gbdsmixxx.DefDriver.FORMAT_SNES } } catch (x: Throwable) { null }
+        if (def == null) return informe + "\n" + t("No s'ha trobat cap driver per a aquesta ROM") to false
+        return try { Drivers.desaCandidat(ctx.applicationContext, def); informe + "\n" + t("Driver candidat trobat") + ": " + def.noms.size + " " + t("cançons") + " · " + t("Auto (sense validar)") to true }
+        catch (x: Throwable) { informe + "\n" + t("No s'ha pogut desar el candidat") to false }
     }
     private fun llegeix(ctx: Context, uri: android.net.Uri): ByteArray? = try {
         ctx.contentResolver.openInputStream(uri)?.use { ins ->
@@ -181,8 +188,8 @@ fun BlocProvaCompat(ctx: Context) {
                 Handler(Looper.getMainLooper()).post { android.widget.Toast.makeText(ctx, t("Disc de PlayStation: buscant-hi la música (XA i CD àudio)..."), android.widget.Toast.LENGTH_LONG).show(); App.importa(ctx, listOf(u)) }
                 return@Thread
             }
-            val infSnes = try { ProvaCompatApp.analitzaSnes(ctx, u) } catch (x: Throwable) { t("La prova ha fallat") + " (" + (x.message ?: x.javaClass.simpleName) + ")" }
-            if (infSnes != null) { Handler(Looper.getMainLooper()).post { mostraInforme(ctx, infSnes) }; return@Thread }
+            val infSnes = try { ProvaCompatApp.analitzaSnes(ctx, u) } catch (x: Throwable) { (t("La prova ha fallat") + " (" + (x.message ?: x.javaClass.simpleName) + ")") to false }
+            if (infSnes != null) { Handler(Looper.getMainLooper()).post { mostraInforme(ctx, infSnes.first); if (infSnes.second) App.importa(ctx, listOf(u)) }; return@Thread }
             val (r, motiu) = try { ProvaCompatApp.miraFitxer(ctx, u) } catch (x: Throwable) { null to t("No s'ha pogut llegir el fitxer") }
             Handler(Looper.getMainLooper()).post {
                 if (r == null) android.widget.Toast.makeText(ctx, motiu, android.widget.Toast.LENGTH_LONG).show()

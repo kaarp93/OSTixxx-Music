@@ -105,7 +105,40 @@ object AnalitzadorSnes {
         return -1
     }
 
-    fun analitza(nom: String, bytes: ByteArray, frames: Int = 2400): String {
+    /** Dades de l'anàlisi: blocs pujats a l'SPC700 (adreça i contingut), adreça d'execució (-1 = no arrenca) i ordres posteriors als ports (frame, p0..p3). */
+    class Resultat(val blocs: List<Pair<Int, ByteArray>>, val exec: Int, val ordres: List<IntArray>)
+    @Volatile var ultim: Resultat? = null
+
+    private fun spcAmbBlocs(blocs: List<Pair<Int, ByteArray>>, exec: Int): SnesSpc {
+        val s = SnesSpc(); for ((adr, d) in blocs) for (k in d.indices) s.ram[(adr + k) and 0xFFFF] = d[k]
+        s.arrenca(exec); return s
+    }
+    private fun energia(s: SnesSpc, n: Int): Long {
+        val buf = ShortArray(2048); var e = 0L; var fet = 0
+        while (fet < n) { val q = minOf(1024, n - fet); s.executa(buf, q); for (i in 0 until 2 * q) e += Math.abs(buf[i].toInt()); fet += q }
+        return e
+    }
+    /** Mostres d'àudio (32040 Hz) amb què s'espera que el motor hagi arrencat; passa dels 20000 que fa servir `SnesSpc` per als ports pendents. */
+    private const val ARRENCA = 24000
+    /**
+     * Sondeig en fred: amb els blocs pujats i el motor arrencat, es posa cada codi (1-255) al port 0 d'un SPC700 nou i es mira si sona (energia alta a les dues meitats d'un segon).
+     * Torna els codis que fan sonar alguna cosa; res si el motor ja sona sol abans de posar-hi res. `progres` rep el codi que s'està provant.
+     */
+    fun proba(blocs: List<Pair<Int, ByteArray>>, exec: Int, llindar: Long = 100000L, progres: ((Int) -> Unit)? = null): List<Int> {
+        val b = spcAmbBlocs(blocs, exec); energia(b, ARRENCA)
+        if (energia(b, 16000) > llindar) return emptyList()
+        val trobats = ArrayList<Int>()
+        for (v in 1..255) {
+            progres?.invoke(v)
+            val s = spcAmbBlocs(blocs, exec); energia(s, ARRENCA)
+            s.escriuPort(0, v)
+            val e1 = energia(s, 16000); val e2 = energia(s, 16000)
+            if (e1 > llindar && e2 > llindar) trobats.add(v)
+        }
+        return trobats.filter { it and 0x80 == 0 || (it and 0x7F) !in trobats }          // el bit 7 sol ser un mirall del mateix codi
+    }
+
+    fun analitza(nom: String, bytes: ByteArray, frames: Int = 2400, proba: Boolean = true): String {
         val sb = StringBuilder("== $nom ==\n")
         val rom = RomSnes(bytes)
         val crc = java.util.zip.CRC32().also { it.update(bytes) }.value
@@ -139,6 +172,8 @@ object AnalitzadorSnes {
             if (!comencat && p0 != 0xCC) continue                          // abans de la primera ordre d'inici (0xCC) no és la pujada
             if (p1 != 0) { cur = Bloc(adr); blocs.add(cur); cnt = 0; comencat = true } else { exec = adr; inici = ix + 1; break }
         }
+        ultim = Resultat(blocs.map { it.adr to it.dades.toByteArray() }, exec, if (exec >= 0) bus.xocs.subList(inici, bus.xocs.size).toList() else emptyList())
+        val codis: List<Int> = if (exec >= 0 && proba && blocs.isNotEmpty() && blocs.all { cercaRom(rom.d, it.dades.toByteArray()) >= 0 }) proba(blocs.map { it.adr to it.dades.toByteArray() }, exec) else emptyList()
         sb.append("Pujada de so: ${blocs.size} blocs").append(if (exec >= 0) ", execució a SPC \$%04X\n".format(exec) else " (sense execució: el joc no ha arribat a arrencar el motor)\n")
         val auto = StringBuilder()
         for (b in blocs) {
@@ -150,8 +185,8 @@ object AnalitzadorSnes {
             val ords = bus.xocs.subList(inici, bus.xocs.size)
             sb.append("Ordres als ports després d'arrencar el motor: ${ords.size}. Les primeres:\n")
             for (s in ords.take(40)) sb.append("  frame %4d: %02X %02X %02X %02X\n".format(s[0], s[1], s[2], s[3], s[4]))
-            if (blocs.isNotEmpty() && blocs.all { cercaRom(rom.d, it.dades.toByteArray()) >= 0 })
-                sb.append("AUTO_SNES crc=%08X blocs=%s exec=%X ordres=%s\n".format(crc, auto.toString().trimEnd(';'), exec, ords.take(12).joinToString(",") { "%d:%02X%02X%02X%02X".format(it[0], it[1], it[2], it[3], it[4]) }))
+            sb.append("Cançons que sonen en posar-hi un codi al port 0 (sondeig en fred): %d%s\n".format(codis.size, if (codis.isEmpty()) "" else " (" + codis.take(40).joinToString(" ") { "%02X".format(it) } + (if (codis.size > 40) " …" else "") + ")"))
+            if (codis.isNotEmpty()) sb.append("AUTO_SNES crc=%08X blocs=%s exec=%X port=0 codis=%s\n".format(crc, auto.toString().trimEnd(';'), exec, codis.joinToString(",") { "%X".format(it) }))
         }
         return sb.toString()
     }

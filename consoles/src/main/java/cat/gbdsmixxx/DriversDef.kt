@@ -34,13 +34,14 @@ sealed class DefDriver {
     abstract val origen: TipusDriver
     /** «AAAAAAAA.poke», «AAAAAAAA.gb» o «AAAAAAAA.nes»: la `clau` de l'identificador (`DriverRef.id`). */
     val clau: String get() = DriversDef.clau(crc, format)
-    val sistema: SistemaDriver get() = if (format == FORMAT_NES) SistemaDriver.NES else SistemaDriver.GB
+    val sistema: SistemaDriver get() = when (format) { FORMAT_NES -> SistemaDriver.NES; FORMAT_SNES -> SistemaDriver.SNES; else -> SistemaDriver.GB }
     /** l'autor l'havia donat per bo abans de les marques per contingut (`provat = true` antic); només per migrar-lo un cop a les marques. No entra a la `rev`. */
     var confirmat: Boolean = false
     companion object {
         const val FORMAT_POKE = 1
         const val FORMAT_GB = 2
         const val FORMAT_NES = 3
+        const val FORMAT_SNES = 4
     }
 }
 
@@ -60,9 +61,16 @@ class DefNesAuto(override val crc: Long, override val titol: String, val f: RutD
     override val cgb get() = false
 }
 
+/** Driver de SNES per dades: els blocs de so que el joc puja a l'SPC700 (posició a la ROM, adreça de destí, mida; en triplets), l'adreça d'execució i el port on es posa el codi de cançó. */
+class DefSnesAuto(override val crc: Long, override val titol: String, val blocs: IntArray, val exec: Int, val port: Int, val codis: IntArray, override val noms: List<String>,
+                  override val origen: TipusDriver = TipusDriver.AUTO) : DefDriver() {
+    override val format get() = FORMAT_SNES
+    override val cgb get() = false
+}
+
 object DriversDef {
     private fun hex(s: String) = s.toInt(16)
-    fun clau(crc: Long, format: Int) = "%08X".format(crc) + "." + when (format) { DefDriver.FORMAT_POKE -> "poke"; DefDriver.FORMAT_GB -> "gb"; else -> "nes" }
+    fun clau(crc: Long, format: Int) = "%08X".format(crc) + "." + when (format) { DefDriver.FORMAT_POKE -> "poke"; DefDriver.FORMAT_GB -> "gb"; DefDriver.FORMAT_SNES -> "snes"; else -> "nes" }
 
     fun titol(fitxer: String): String {
         var t = fitxer.replace(Regex("\\.(nes|gbc?|sfc|smc)$", RegexOption.IGNORE_CASE), "")
@@ -141,6 +149,12 @@ object DriversDef {
                     val ram = c["ram"] ?: "-"
                     out.add(DefGbAuto(crc, titol(fitxer), c["cgb"] == "1" || fitxer.endsWith(".gbc", ignoreCase = true), c["mbc5"] == "1", rutinaGb(c["f"]!!)!!, rutinaGb(c["ini"] ?: "-"), rutinaGb(c["p"] ?: "-"),
                         "ABCDEL".indexOf((c["reg"] ?: "A")[0]).coerceAtLeast(0), if (ram == "-") -1 else hex(ram), cs.map { it.codi }.toIntArray(), cs.map { it.nom }, origen))
+                } else if (l.startsWith("AUTO_SNES ")) {
+                    val c = camps(l); val crc = c["crc"]!!.toLong(16)
+                    val bl = c["blocs"]!!.split(";").filter { it.isNotEmpty() }.flatMap { q -> q.split(":").map { hex(it) } }.toIntArray()
+                    val cs = c["codis"]!!.split(",").filter { it.isNotEmpty() }.map { hex(it) }
+                    if (bl.isEmpty() || cs.isEmpty()) { errors?.add("$fitxer: AUTO_SNES sense blocs o sense cançons"); continue }
+                    out.add(DefSnesAuto(crc, titol(fitxer), bl, hex(c["exec"]!!), hex(c["port"] ?: "0"), cs.toIntArray(), cs.map { "So $%02X".format(it) }, origen))
                 } else if (l.startsWith("AUTO_NES ")) {
                     val c = camps(l); val crc = c["crc"]!!.toLong(16); val cs = sos(l.substringAfter("codis=")); if (cs.size < 2) { errors?.add("$fitxer: AUTO_NES amb menys de 2 sons"); continue }
                     val ram = c["ram"] ?: "-"; val rp = ram.split("+")
