@@ -60,25 +60,55 @@ object CopiaSeguretat {
         )
     }
 
+    /** Totes les seccions de la còpia, ja escrites (fora del fil principal; `radio` s'ha de llegir abans al fil principal). */
+    private fun bytesCopia(app: Context, radio: ByteArray?): Pair<ByteArray, Int> {
+        CatalegConsoles.inicia(app)
+        val s = ArrayList<Ostx.Seccio>()
+        s.add(CatalegDefinitiu.seccio())
+        s.add(Ostx.Seccio(Ostx.USUARI, 1, DadesUsuari.de(app).exportaBytes()))
+        radio?.let { s.add(Ostx.Seccio(Ostx.RADIO, 1, it)) }
+        Drivers.bytesImportats(app)?.let { s.add(Ostx.Seccio(Ostx.DRIVERS, 1, it)) }
+        s.add(Ostx.Seccio(Ostx.PREFS, SeccioPrefs.VERSIO, SeccioPrefs.exporta(app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).all)))
+        val fl = CatalegConsoles.falten(app)
+        s.add(Ostx.Seccio(Ostx.INDEX, SeccioIndex.VERSIO, RomsConsoles.ambIndex(app) { g -> SeccioIndex.exporta(g.idx, fl) }))
+        val bo = java.io.ByteArrayOutputStream(); Ostx.escriu(bo, s)
+        return bo.toByteArray() to s.size
+    }
+
     /** Fa la còpia a `uri` (triat amb SAF). La ràdio es copia ara (fil principal); la resta, en un fil apart. `fet` rep el missatge (al fil principal). */
     fun exporta(ctx: Context, uri: Uri, fet: (String) -> Unit) {
         val app = ctx.applicationContext
         val radio = try { RadioDades.exportaBytes() } catch (e: Throwable) { null }
         Thread {
             val msg = try {
-                CatalegConsoles.inicia(app)
-                val s = ArrayList<Ostx.Seccio>()
-                s.add(CatalegDefinitiu.seccio())
-                s.add(Ostx.Seccio(Ostx.USUARI, 1, DadesUsuari.de(app).exportaBytes()))
-                radio?.let { s.add(Ostx.Seccio(Ostx.RADIO, 1, it)) }
-                Drivers.bytesImportats(app)?.let { s.add(Ostx.Seccio(Ostx.DRIVERS, 1, it)) }
-                s.add(Ostx.Seccio(Ostx.PREFS, SeccioPrefs.VERSIO, SeccioPrefs.exporta(app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).all)))
-                val fl = CatalegConsoles.falten(app)
-                s.add(Ostx.Seccio(Ostx.INDEX, SeccioIndex.VERSIO, RomsConsoles.ambIndex(app) { g -> SeccioIndex.exporta(g.idx, fl) }))
-                // es munta sencera a la memòria i s'escriu d'un sol cop (SAF no deixa fer un canvi de nom atòmic)
-                val bo = java.io.ByteArrayOutputStream(); Ostx.escriu(bo, s)
-                app.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(bo.toByteArray()); it.flush() }
-                t("Còpia desada") + " (" + s.size + " " + t("seccions") + ", " + (bo.size() / 1024) + " KB)"
+                val (b, n) = bytesCopia(app, radio)
+                // s'escriu d'un sol cop (SAF no deixa fer un canvi de nom atòmic)
+                app.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(b); it.flush() }
+                t("Còpia desada") + " (" + n + " " + t("seccions") + ", " + (b.size / 1024) + " KB)"
+            } catch (e: Throwable) { t("No s'ha pogut desar la còpia") + " (" + e.javaClass.simpleName + ")" }
+            principal.post { fet(msg) }
+        }.also { it.isDaemon = true }.start()
+    }
+
+    /** Primera carpeta de ROM de la biblioteca que existeix (les afegides amb «Importa carpeta»); null si no n'hi ha cap. Fora del fil principal. */
+    private fun carpetaRoms(app: Context): File? =
+        try { RomsConsoles.ambIndex(app) { g -> g.idx.carpetes.toList() } } catch (e: Throwable) { emptyList() }.map { File(it) }.firstOrNull { it.isDirectory }
+
+    /** La mateixa còpia, desada directament a la carpeta de les ROM (`ostixxx-cataleg-AAAAMMDD.ostx`; si ja n'hi ha una d'avui, se substitueix). */
+    fun exportaACarpeta(ctx: Context, fet: (String) -> Unit) {
+        val app = ctx.applicationContext
+        val radio = try { RadioDades.exportaBytes() } catch (e: Throwable) { null }
+        Thread {
+            val msg = try {
+                val dir = carpetaRoms(app)
+                if (dir == null) t("No hi ha cap carpeta de ROM a la biblioteca: fes servir «Exporta»")
+                else {
+                    val (b, n) = bytesCopia(app, radio)
+                    val f = File(dir, nomProposat()); val tmp = File(dir, f.name + ".tmp")
+                    tmp.writeBytes(b)
+                    if (!tmp.renameTo(f)) { f.delete(); if (!tmp.renameTo(f)) { tmp.delete(); throw java.io.IOException() } }
+                    t("Còpia desada") + ": " + f.absolutePath + " (" + n + " " + t("seccions") + ", " + (b.size / 1024) + " KB)"
+                }
             } catch (e: Throwable) { t("No s'ha pogut desar la còpia") + " (" + e.javaClass.simpleName + ")" }
             principal.post { fet(msg) }
         }.also { it.isDaemon = true }.start()
@@ -182,6 +212,7 @@ fun BlocCopia(ctx: Context) {
         BotoTonal(t("Exporta"), CamiIcones.DESCARREGA, Modifier.weight(1f)) { exporta.launch(CopiaSeguretat.nomProposat()) }
         if (!confirma) BotoTonal(t("Importa"), CamiIcones.CARPETA, Modifier.weight(1f)) { if (subst) confirma = true else importa.launch(arrayOf("*/*")) }
     }
+    BotoTonal(t("Desa a la carpeta de les ROM"), CamiIcones.CARPETA, Modifier.fillMaxWidth()) { missatge = t("Desant la còpia..."); CopiaSeguretat.exportaACarpeta(ctx) { missatge = it } }
     FilaInterruptor(t("Substitueix tot"), subst, if (subst) t("En importar, les dades de la còpia substitueixen les d'aquí (les ROM de la biblioteca no es treuen mai).") else null) { subst = !subst; confirma = false }
     if (confirma) {
         Tx(t("Les dades d'aquí se substituiran per les de la còpia. Abans se'n desa una còpia (.abans_ostx)."), Tipus.petit, M.tenu, linies = 4)

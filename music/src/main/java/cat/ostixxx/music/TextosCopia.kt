@@ -21,6 +21,8 @@ val TEXTOS_COPIA = listOf(
     arrayOf("Desant la còpia...", "Saving the backup...", "Guardando la copia..."),
     arrayOf("Llegint la còpia...", "Reading the backup...", "Leyendo la copia..."),
     arrayOf("Còpia desada", "Backup saved", "Copia guardada"),
+    arrayOf("Desa a la carpeta de les ROM", "Save to the ROM folder", "Guardar en la carpeta de las ROM"),
+    arrayOf("No hi ha cap carpeta de ROM a la biblioteca: fes servir «Exporta»", "There is no ROM folder in the library: use «Export»", "No hay ninguna carpeta de ROM en la biblioteca: usa «Exportar»"),
     arrayOf("seccions", "sections", "secciones"),
     arrayOf("No s'ha pogut desar la còpia", "The backup could not be saved", "No se ha podido guardar la copia"),
     arrayOf("No és una còpia d'OSTixxx (.ostx)", "Not an OSTixxx backup (.ostx)", "No es una copia de OSTixxx (.ostx)"),
