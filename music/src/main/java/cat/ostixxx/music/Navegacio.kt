@@ -52,7 +52,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import cat.gbdsmixxx.App
-import cat.gbdsmixxx.AvisInicial
 import cat.gbdsmixxx.Comptes
 import cat.gbdsmixxx.EnPantalla
 import cat.gbdsmixxx.Informe
@@ -204,7 +203,7 @@ fun MusicArrel(triaFitxers: () -> Unit, triaCarpeta: () -> Unit, triaDrivers: ()
                 if (b != null) MenuCancoArrel(b)
                 if (b != null) MenuAlbumArrel(b)
                 InformeMusic()
-                AvisInicial(M.accent)
+                if (b != null) Benvinguda()          // (2026-11-29) substitueix l'avís inicial: tres passos, una sola vegada
             }
         }
     }

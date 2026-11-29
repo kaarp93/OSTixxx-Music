@@ -44,6 +44,8 @@ fun Config(tanca: () -> Unit, triaFitxers: () -> Unit, triaCarpeta: () -> Unit, 
     val ctx = LocalContext.current
     var confirma by remember { mutableStateOf(false) }
     var freq by remember { mutableIntStateOf(RadioFreq.taux) }
+    // (2026-11-29) Bàsic: el que fa servir tothom; Avançat: el de proves i ajustos tècnics. Es recorda.
+    var avancat by remember { mutableStateOf(App.env.int("ajustos_avancat", 0) == 1) }
     App.versio
     Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), state = scrollRecordat("ajustos"), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -53,6 +55,7 @@ fun Config(tanca: () -> Unit, triaFitxers: () -> Unit, triaCarpeta: () -> Unit, 
                     Tx(t("Ajustos"), Tipus.display, M.text)
                 }
             }
+            item(key = "nivell") { Segmentat(listOf(t("Bàsic"), t("Avançat")), if (avancat) 1 else 0) { i -> avancat = i == 1; App.env.putInt("ajustos_avancat", i) } }
             item(key = "tema") {
                 Targeta(t("Tema"), CamiIcones.TEMA) {
                     val modes = listOf(ModeTema.SISTEMA, ModeTema.CLAR, ModeTema.FOSC, ModeTema.AMOLED)
@@ -64,13 +67,13 @@ fun Config(tanca: () -> Unit, triaFitxers: () -> Unit, triaCarpeta: () -> Unit, 
                     }
                 }
             }
-            item(key = "visual") { Targeta(t("Visualitzador"), CamiIcones.VISUAL) { OpcionsVisual(true) } }
+            if (avancat) item(key = "visual") { Targeta(t("Visualitzador"), CamiIcones.VISUAL) { OpcionsVisual(true) } }
             item(key = "repro") {
                 Targeta(t("Reproducció"), CamiIcones.BUCLE) {
                     OpcionsBucles()
-                    Tx(t("Freqüència"), Tipus.etiqueta, M.tenu)
-                    Segmentat(RadioFreq.OPCIONS.map { "${it / 1000} kHz" }, RadioFreq.OPCIONS.indexOf(freq).coerceAtLeast(0)) { i -> freq = RadioFreq.OPCIONS[i]; RadioFreq.taux = freq; App.env.putInt("radio_freq", freq) }
-                    FilaInterruptor(t("Amaga les cançons sense bucle"), App.amagaSenseBucle) { v -> App.amagaSenseBucle = v; App.env.putInt("amaga_sense_bucle", if (v) 1 else 0) }
+                    if (avancat) Tx(t("Freqüència"), Tipus.etiqueta, M.tenu)
+                    if (avancat) Segmentat(RadioFreq.OPCIONS.map { "${it / 1000} kHz" }, RadioFreq.OPCIONS.indexOf(freq).coerceAtLeast(0)) { i -> freq = RadioFreq.OPCIONS[i]; RadioFreq.taux = freq; App.env.putInt("radio_freq", freq) }
+                    if (avancat) FilaInterruptor(t("Amaga les cançons sense bucle"), App.amagaSenseBucle) { v -> App.amagaSenseBucle = v; App.env.putInt("amaga_sense_bucle", if (v) 1 else 0) }
                 }
             }
             item(key = "biblioteca") {
@@ -81,8 +84,9 @@ fun Config(tanca: () -> Unit, triaFitxers: () -> Unit, triaCarpeta: () -> Unit, 
                         item { Xip(t("Importa drivers"), false, CamiIcones.DESCARREGA) { triaDrivers() } }
                     }
                     BlocCarrega(ctx)          // [bloc de càrrega] accés a tots els fitxers, revisa les carpetes, refer biblioteca, mode antic
-                    BlocProvaCompat(ctx)          // només el botó «Importa una ROM per analitzar» (amb el progrés i «Cancel·la» mentre n'hi ha una en curs)
+                    if (avancat) BlocProvaCompat(ctx)          // només el botó «Importa una ROM per analitzar» (amb el progrés i «Cancel·la» mentre n'hi ha una en curs)
                     if (RadioDades.ocults.isNotEmpty()) BotoTonal(t("Mostra les ocultes"), CamiIcones.AMAGA, Modifier.fillMaxWidth()) { RadioDades.ocults.clear(); RadioDades.desa(); App.versio++ }
+                    if (avancat) {
                     var f1 by remember { mutableStateOf(cat.gbdsmixxx.SnesSpc.fixF1) }
                     FilaInterruptor(t("SNES: ports a l'arrencada (fix \$F1)"), f1) { v -> f1 = v; cat.gbdsmixxx.SnesSpc.fixF1 = v; App.env.putInt("snes_f1_fix", if (v) 1 else 0) }
                     // [drivers 2026-11-16] interruptor: «Joc - Custom/Auto/Exp» als àlbums dels jocs amb més d'un driver
@@ -93,6 +97,7 @@ fun Config(tanca: () -> Unit, triaFitxers: () -> Unit, triaCarpeta: () -> Unit, 
                     else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         BotoPle(t("Segur?") + " " + t("Sí"), CamiIcones.FET, Modifier.weight(1f)) { confirma = false; App.netejaAltres(ctx) }
                         BotoTonal(t("Cancel·la"), null, Modifier.weight(1f)) { confirma = false }
+                    }
                     }
                     if (App.missatge.isNotEmpty()) Tx(App.missatge, Tipus.etiqueta, M.accent, linies = 3)
                 }
@@ -114,7 +119,7 @@ fun Config(tanca: () -> Unit, triaFitxers: () -> Unit, triaCarpeta: () -> Unit, 
                     Tx(t("Dades de libretro-database (CC BY-SA 4.0) i portades de libretro-thumbnails."), Tipus.micro, M.tenu, linies = 3)
                 }
             }
-            item(key = "build") {
+            if (avancat) item(key = "build") {
                 Targeta(t("Build"), CamiIcones.INFO) { Tx(BuildConfig.BUILD_ID, Tipus.cos, M.text, linies = 2) }
             }
         }
