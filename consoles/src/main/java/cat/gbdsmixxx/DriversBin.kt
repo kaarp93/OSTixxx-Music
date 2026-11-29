@@ -61,7 +61,7 @@ object DriversBin {
             is DefGbPoke -> { o.writeByte(if (d.mbc5) 2 else 0); o.rut(d.f); o.rut(d.start); o.vs(d.base); o.v(d.songs.size); for (x in d.songs) o.vs(x) }
             is DefGbAuto -> { o.writeByte(if (d.mbc5) 2 else 0); o.rut(d.f); o.rut(d.ini); o.rut(d.p); o.v(d.reg); o.v(d.ram); o.vs(d.codis) }
             is DefNesAuto -> { o.rut(d.f); o.rut(d.ini); o.rut(d.p); o.vs(d.codis); o.v(d.ram); o.vs(d.extra) }
-            is DefSnesAuto -> { o.vs(d.blocs); o.v(d.exec); o.v(d.port); o.vs(d.codis) }
+            is DefSnesAuto -> { o.vs(d.blocs); o.v(d.exec); o.v(if (d.crida >= 0) d.port or 0x100 else d.port); o.vs(d.codis); if (d.crida >= 0) { o.v(d.crida); o.vs(d.ini) } }          // bit 8 del port: porta rutina de so
         }
         return bo.toByteArray()
     }
@@ -80,8 +80,9 @@ object DriversBin {
                 DefGbAuto(e.crc, e.titol, e.cgb, fl and 2 != 0, f, ini, p, reg, ram, codis, noms, e.origen) }
             DefDriver.FORMAT_NES -> { val f = r.rut()!!; val ini = r.rut(); val p = r.rut(); val codis = r.vs(); val ram = r.v(); val extra = r.vs(); val noms = List(r.mida()) { r.s() }
                 DefNesAuto(e.crc, e.titol, f, ini, p, codis, noms, ram, extra, e.origen) }
-            DefDriver.FORMAT_SNES -> { val bl = r.vs(); val ex = r.v(); val pt = r.v(); val codis = r.vs(); val noms = List(r.mida()) { r.s() }
-                DefSnesAuto(e.crc, e.titol, bl, ex, pt, codis, noms, e.origen) }
+            DefDriver.FORMAT_SNES -> { val bl = r.vs(); val ex = r.v(); val pt = r.v(); val codis = r.vs(); val cr = if (pt and 0x100 != 0) r.v() else -1; val ini = if (pt and 0x100 != 0) r.vs() else IntArray(0)
+                val noms = List(r.mida()) { r.s() }
+                DefSnesAuto(e.crc, e.titol, bl, ex, pt and 0xFF, codis, noms, e.origen, cr, ini) }
             else -> throw IllegalArgumentException("format ${e.format}")
         }
         if (r.p != b.size) throw IllegalStateException("bytes sobrers")

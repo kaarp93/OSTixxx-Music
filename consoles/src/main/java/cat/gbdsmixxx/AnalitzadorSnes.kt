@@ -15,6 +15,8 @@ class SnesPrincipal(private val rom: RomSnes, private val spc: SnesSpc) : Bus658
     private val portW = IntArray(4); private var brut = false
     var nmitimen = 0; var vblank = false; var nmiFlag = false; private var hbl = false
     var joy = 0
+    /** Per a proves: cada escriptura de la CPU als ports (port, valor). */
+    @JvmField var alPort: ((Int, Int) -> Unit)? = null
     var frame = 0
     private var mulA = 0; private var mulR = 0; private var divQ = 0; private var divR = 0
     val xocs = ArrayList<IntArray>()                  // instantànies dels ports (frame, p0, p1, p2, p3) cada cop que la CPU llegeix un port després d'haver-hi escrit
@@ -55,7 +57,7 @@ class SnesPrincipal(private val rom: RomSnes, private val spc: SnesSpc) : Bus658
         if (bk == 0x7F) { wram[0x10000 + o] = v.toByte(); return }
         if ((bk and 0x7F) >= 0x40) return
         if (o < 0x2000) { wram[o] = v.toByte(); return }
-        if (o in 0x2140..0x217F) { portW[o and 3] = v; brut = true; spc.escriuPort(o and 3, v); return }
+        if (o in 0x2140..0x217F) { portW[o and 3] = v; brut = true; spc.escriuPort(o and 3, v); alPort?.invoke(o and 3, v); return }
         wrB(o, v)
     }
     /** Escriptura al bus B / registres de la CPU ($2100-$21FF, $4200-$43FF). */
@@ -120,22 +122,62 @@ object AnalitzadorSnes {
     }
     /** Mostres d'àudio (32040 Hz) amb què s'espera que el motor hagi arrencat; passa dels 20000 que fa servir `SnesSpc` per als ports pendents. */
     private const val ARRENCA = 24000
+    /** Temps (mostres) que es deixa al motor després dels codis d'inici, abans de demanar-li cap cançó. */
+    const val ESPERA = 16000
     /**
-     * Sondeig en fred: amb els blocs pujats i el motor arrencat, es posa cada codi (1-255) al port 0 d'un SPC700 nou i es mira si sona (energia alta a les dues meitats d'un segon).
+     * Sondeig en fred: amb els blocs pujats i el motor arrencat, es posa cada codi (1-255) al port 0 d'un SPC700 nou i es mira si sona (energia alta a les dues meitats del primer segon) i si continua sonant al cap de 5 s (cançó; els efectes s'acaben abans).
      * Torna els codis que fan sonar alguna cosa; res si el motor ja sona sol abans de posar-hi res. `progres` rep el codi que s'està provant.
      */
     fun proba(blocs: List<Pair<Int, ByteArray>>, exec: Int, llindar: Long = 100000L, progres: ((Int) -> Unit)? = null): List<Int> {
         val b = spcAmbBlocs(blocs, exec); energia(b, ARRENCA)
         if (energia(b, 16000) > llindar) return emptyList()
-        val trobats = ArrayList<Int>()
+        val trobats = ArrayList<Int>(); val vistos = HashSet<List<Long>>()
         for (v in 1..255) {
             progres?.invoke(v)
             val s = spcAmbBlocs(blocs, exec); energia(s, ARRENCA)
             s.escriuPort(0, v)
             val e1 = energia(s, 16000); val e2 = energia(s, 16000)
-            if (e1 > llindar && e2 > llindar) trobats.add(v)
+            if (e1 <= llindar || e2 <= llindar) continue
+            // cançó o efecte: una cançó continua sonant al cap de 5 s (els efectes, no); es mira el segon 5-6
+            val e3 = energia(s, 4 * 32040); val e4 = energia(s, 32040)
+            // el mateix so exacte que un codi anterior (dos codis per a la mateixa cançó): no es repeteix
+            if (e4 > 2 * llindar && vistos.add(listOf(e1, e2, e3, e4))) trobats.add(v)
         }
         return trobats.filter { it and 0x80 == 0 || (it and 0x7F) !in trobats }          // el bit 7 sol ser un mirall del mateix codi
+    }
+
+    /** Executa la rutina de so del joc (`adr`, 24 bits) amb A = `a`, amb l'SPC700 intercalat, fins que torna (RTL). Fals si no torna en `max` instruccions. */
+    fun cridaRutina(c: Cpu65816, s: SnesSpc, adr: Int, a: Int, max: Int = 6_000_000): Boolean {
+        c.crida(adr, a); var acc = 0.0; var n = 0
+        while (!c.tornat && n < max) { c.pas(); n++; acc += 0.4; while (acc >= 1.0) { s.provaPas(); acc -= 1.0 } }
+        return c.tornat
+    }
+    /**
+     * Sondeig amb la rutina de so del joc: amb els blocs de la ROM d'arrencada pujats i el programa arrencat, es crida la rutina amb els codis d'inici que hi passa el joc
+     * (`ini`; p. ex. el que puja el motor) i després amb cada codi 1-255; la rutina fa la pujada que calgui (cançons que no són al motor) i el demana. Es queden els codis que
+     * continuen sonant al cap de 5 s.
+     */
+    fun probaCrida(rom: RomSnes, blocs: List<Pair<Int, ByteArray>>, exec: Int, rutina: Int, ini: IntArray, llindar: Long = 100000L): List<Int> {
+        fun prepara(): Pair<SnesSpc, Cpu65816>? {
+            val s = spcAmbBlocs(blocs, exec); energia(s, ARRENCA)
+            val c = Cpu65816(SnesPrincipal(rom, s))
+            for (x in ini) if (!cridaRutina(c, s, rutina, x)) return null
+            energia(s, ESPERA)          // el motor ha d'indicar que és lliure abans que la rutina hi pugi res (el joc deixa passar fotogrames)
+            return s to c
+        }
+        val (b, _) = prepara() ?: return emptyList()
+        if (energia(b, 16000) > llindar) return emptyList()
+        val trobats = ArrayList<Int>(); val vistos = HashSet<List<Long>>()
+        for (v in 1..255) {
+            val (s, c) = prepara() ?: continue
+            if (!cridaRutina(c, s, rutina, v)) continue
+            val e1 = energia(s, 16000); val e2 = energia(s, 16000)
+            if (e1 <= llindar || e2 <= llindar) continue
+            val e3 = energia(s, 4 * 32040); val e4 = energia(s, 32040)
+            // el mateix so exacte que un codi anterior (dos codis per a la mateixa cançó): no es repeteix
+            if (e4 > 2 * llindar && vistos.add(listOf(e1, e2, e3, e4))) trobats.add(v)
+        }
+        return trobats.filter { it and 0x80 == 0 || (it and 0x7F) !in trobats }
     }
 
     fun analitza(nom: String, bytes: ByteArray, frames: Int = 2400, proba: Boolean = true): String {
@@ -148,6 +190,11 @@ object AnalitzadorSnes {
         val spc = SnesSpc(); val bus = SnesPrincipal(rom, spc); val cpu = Cpu65816(bus)
         var fase = 0; var vistIpl = false; var entrada = -1; val escrit = BooleanArray(0x10000); val escr = ArrayList<Int>()
         val out = ShortArray(64)
+        // Rutina de so: la que és a dalt de la pila de JSL quan la CPU escriu per primer cop al port 0 un cop arrencat el programa pujat; i els codis (A) amb què el joc la crida
+        val pilaJsl = ArrayDeque<Int>(); val codisPer = HashMap<Int, ArrayList<Int>>(); var rutina = -1
+        cpu.alJsl = { t, a -> pilaJsl.addLast(t); val l = codisPer.getOrPut(t) { ArrayList() }; if (l.size < 64) l.add(a and 255) }
+        cpu.alRtl = { pilaJsl.removeLastOrNull() }
+        bus.alPort = { p, _ -> if (rutina < 0 && fase >= 1 && p == 0 && pilaJsl.isNotEmpty()) rutina = pilaJsl.last() }
         try {
             cpu.reset()
             var acc = 0.0
@@ -214,14 +261,24 @@ object AnalitzadorSnes {
         }
         val posicions = blocsDrv.map { cercaRom(rom.d, it.second) }
         val totsRom = blocsDrv.isNotEmpty() && posicions.all { it >= 0 }
-        val codis: List<Int> = if (execDrv >= 0 && proba && totsRom) proba(blocsDrv, execDrv) else emptyList()
+        // Primer, amb la rutina de so del joc (també treu les cançons que es pugen abans de sonar); si no en surt res, posant codis directament al port 0
+        val blocsIpl = blocs.map { it.adr to it.dades.toByteArray() }
+        val posIpl = blocsIpl.map { cercaRom(rom.d, it.second) }
+        val ini = if (rutina >= 0) intArrayOf(codisPer[rutina]?.firstOrNull() ?: 0) else IntArray(0)
+        var codis: List<Int> = emptyList(); var perRutina = false
+        if (rutina >= 0) sb.append("Rutina de so del joc: JSL \$%02X:%04X (codis d'inici: %s)\n".format(rutina shr 16, rutina and 0xFFFF, ini.joinToString(" ") { "%02X".format(it) }))
+        if (proba && rutina >= 0 && exec >= 0 && blocsIpl.isNotEmpty() && posIpl.all { it >= 0 }) {
+            codis = probaCrida(rom, blocsIpl, exec, rutina, ini); perRutina = codis.isNotEmpty()
+        }
+        if (codis.isEmpty() && execDrv >= 0 && proba && totsRom) codis = proba(blocsDrv, execDrv)
         if (exec >= 0) {
             val ords = bus.xocs.subList(inici, bus.xocs.size)
             sb.append("Ordres als ports després d'arrencar el motor: ${ords.size}. Les primeres:\n")
             for (s in ords.take(40)) sb.append("  frame %4d: %02X %02X %02X %02X\n".format(s[0], s[1], s[2], s[3], s[4]))
             if (!totsRom) sb.append("No es pot fer driver: alguna part del programa de so no és a la ROM tal qual\n")
-            sb.append("Cançons que sonen en posar-hi un codi al port 0 (sondeig en fred): %d%s\n".format(codis.size, if (codis.isEmpty()) "" else " (" + codis.take(40).joinToString(" ") { "%02X".format(it) } + (if (codis.size > 40) " …" else "") + ")"))
-            if (codis.isNotEmpty()) sb.append("AUTO_SNES crc=%08X blocs=%s exec=%X port=0 codis=%s\n".format(crc, blocsDrv.indices.joinToString(";") { "%X:%X:%X".format(posicions[it], blocsDrv[it].first, blocsDrv[it].second.size) }, execDrv, codis.joinToString(",") { "%X".format(it) }))
+            sb.append("Cançons (codis al port 0 que continuen sonant al cap de 5 s; sondeig en fred): %d%s\n".format(codis.size, if (codis.isEmpty()) "" else " (" + codis.take(40).joinToString(" ") { "%02X".format(it) } + (if (codis.size > 40) " …" else "") + ")"))
+            if (codis.isNotEmpty() && perRutina) sb.append("AUTO_SNES crc=%08X blocs=%s exec=%X port=0 crida=%X ini=%s codis=%s\n".format(crc, blocsIpl.indices.joinToString(";") { "%X:%X:%X".format(posIpl[it], blocsIpl[it].first, blocsIpl[it].second.size) }, exec, rutina, ini.joinToString(",") { "%X".format(it) }, codis.joinToString(",") { "%X".format(it) }))
+            else if (codis.isNotEmpty()) sb.append("AUTO_SNES crc=%08X blocs=%s exec=%X port=0 codis=%s\n".format(crc, blocsDrv.indices.joinToString(";") { "%X:%X:%X".format(posicions[it], blocsDrv[it].first, blocsDrv[it].second.size) }, execDrv, codis.joinToString(",") { "%X".format(it) }))
         }
         return sb.toString()
     }

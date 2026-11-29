@@ -41,6 +41,16 @@ class Cpu65816(private val b: Bus65816) {
     }
     private fun nz(v: Int, w8: Boolean) { if (w8) { fz = (v and 255) == 0; fn = v and 0x80 != 0 } else { fz = (v and 0xFFFF) == 0; fn = v and 0x8000 != 0 } }
 
+    /** Per a l'analitzador de SNES: cada JSL (adreça de destí de 24 bits, A en aquell moment) i cada RTL. */
+    @JvmField var alJsl: ((Int, Int) -> Unit)? = null
+    @JvmField var alRtl: (() -> Unit)? = null
+    /** Crida una rutina del joc (com un JSL) amb A = `aVal`, en mode natiu i registres de 8 bits; `tornat` es posa a cert quan fa l'RTL de tornada. */
+    fun crida(adr: Int, aVal: Int) {
+        e = false; fm = true; fx = true; fi = true; fd = false; dp = 0; dbr = 0; sp = 0x1FF0; parada = false; espera = false
+        push(0x7F); push16(0xFFFF); a = aVal and 0xFF; x = 0; y = 0; pbr = (adr shr 16) and 255; pc = adr and 0xFFFF
+    }
+    val tornat: Boolean get() = pbr == 0x7F && pc == 0
+
     /** Interrupció NMI (la CPU la crida al començament del vblank si el joc l'ha activada). */
     fun nmi() {
         espera = false
@@ -142,9 +152,9 @@ class Cpu65816(private val b: Bus65816) {
             }
             "JML" -> if (md == "long") { val t = f24(); pc = t and 0xFFFF; pbr = t shr 16 } else { val t = r24b0(f16()); pc = t and 0xFFFF; pbr = t shr 16 }
             "JSR" -> if (md == "abs") { val t = f16(); push16((pc - 1) and 0xFFFF); pc = t } else { val ptr = (f16() + xr()) and 0xFFFF; push16((pc - 1) and 0xFFFF); val base = (pbr shl 16) or ptr; pc = b.rd(base) or (b.rd((base and 0xFF0000) or ((ptr + 1) and 0xFFFF)) shl 8) }
-            "JSL" -> { val t = f24(); push(pbr); push16((pc - 1) and 0xFFFF); pc = t and 0xFFFF; pbr = t shr 16 }
+            "JSL" -> { val t = f24(); push(pbr); push16((pc - 1) and 0xFFFF); pc = t and 0xFFFF; pbr = t shr 16; alJsl?.invoke(t, a) }
             "RTS" -> pc = (pull16() + 1) and 0xFFFF
-            "RTL" -> { pc = (pull16() + 1) and 0xFFFF; pbr = pull() }
+            "RTL" -> { pc = (pull16() + 1) and 0xFFFF; pbr = pull(); alRtl?.invoke() }
             "RTI" -> { setP(pull()); pc = pull16(); if (!e) pbr = pull() }
             "BRK", "COP" -> {
                 f8(); if (!e) push(pbr); push16(pc); push(p() or (if (e) 0x10 else 0)); fi = true; fd = false; pbr = 0
