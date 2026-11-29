@@ -143,7 +143,11 @@ fun MusicArrel(triaFitxers: () -> Unit, triaCarpeta: () -> Unit, triaDrivers: ()
     RellotgesRepro()
     val b = App.bib
     // noms de pista desats només a l'àlbum abans de l'arreglo: un cop per biblioteca passen al lloc d'on els llegeix tota l'app
-    LaunchedEffect(b) { if (b != null) Marques.migraNoms() }
+    LaunchedEffect(b) {
+        if (b != null) Marques.migraNoms()
+        // en acabar una cançó, la següent del mateix joc «com un disc» (2026-11-29): les voltes passen de ∞ a ×2, un sol cop (després es pot tornar a posar ∞)
+        if (b != null && App.env.int("bucles_disc", 0) == 0) { if (cat.gbdsmixxx.RadioDades.bucles == 0) { cat.gbdsmixxx.RadioDades.bucles = 2; cat.gbdsmixxx.RadioDades.desa() }; App.env.putInt("bucles_disc", 1) }
+    }
     // Llistes automàtiques (abans a l'Inici, ara un cop per biblioteca): [bloc de càrrega] es regeneren o s'apliquen a la biblioteca d'ara (App.bib)
     val nAlbums = remember(b, App.versio) { b?.emissores?.count { !it.esLlista && it.ids.isNotEmpty() } ?: 0 }
     LaunchedEffect(b, Libretro.versio, nAlbums) {

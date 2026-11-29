@@ -32,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -85,7 +86,9 @@ fun PantallaAlbum(b: Biblioteca, e: Emissora) {
     val germans = remember(b, e.esLlista, App.versio, if (e.esLlista) LlistaTop.versio else 0) { ordenaAlbums(b.emissores.filter { it.esLlista == e.esLlista && it.ids.isNotEmpty() }) }
     val unics = remember(ids) { ids.toSet().size == ids.size }
     var arrossega by remember(e.nom) { mutableFloatStateOf(0f) }
-    Box(Modifier.fillMaxSize().pointerInput(e.nom, germans) {
+    // a les llistes pròpies, lliscar una fila la treu: l'àlbum sencer no llisca a la llista del costat
+    Box(Modifier.fillMaxSize().pointerInput(e.nom, germans, propia) {
+        if (propia) return@pointerInput
         detectHorizontalDragGestures(
             onDragStart = { arrossega = 0f },
             onHorizontalDrag = { _, d -> arrossega += d },
@@ -168,7 +171,8 @@ fun PantallaAlbum(b: Biblioteca, e: Emissora) {
             if (ids.isEmpty()) item(key = "buit", contentType = "nota") { Tx(t("Cap cançó"), Tipus.cos, M.tenu, Modifier.padding(20.dp)) }
             itemsIndexed(ids, key = { i, id -> if (unics) "p_$id" else "p_${i}_$id" }, contentType = { _, _ -> "pista" }) { i, id ->
                 FilaPista(b, e, ids, i, id, ordena, valida, marcaP, pal.accent, destaca, if (selecciona) (id in triades) else null,
-                    { triades = if (id in triades) triades - id else triades + id }) { marcaP++ }
+                    { triades = if (id in triades) triades - id else triades + id },
+                    if (propia && !selecciona && !ordena) ({ EdicioLlista.treu(b, e, listOf(id))?.let { u -> desfer = (t("Cançons tretes") + ": 1") to u }; marcaP++ }) else null) { marcaP++ }
             }
         }
         BotoEnrere(Modifier.padding(12.dp)) { nav.enrere() }
@@ -208,7 +212,7 @@ fun PantallaAlbum(b: Biblioteca, e: Emissora) {
 /** Una pista de l'àlbum: número (o barres si sona), nom, etiquetes de prova o fletxes d'ordre, i el menú. `esJoc` = es veuen les etiquetes (joc no validat del tot). */
 @Composable
 private fun FilaPista(b: Biblioteca, e: Emissora, ids: List<Int>, i: Int, id: Int, ordena: Boolean, esJoc: Boolean, marcaP: Int, accent: androidx.compose.ui.graphics.Color, destaca: Boolean,
-                      triada: Boolean? = null, alterna: () -> Unit = {}, canvia: () -> Unit) {
+                      triada: Boolean? = null, alterna: () -> Unit = {}, treu: (() -> Unit)? = null, canvia: () -> Unit) {
     val nav = LocalNav.current
     val ctx = LocalContext.current
     val sona = EstatRepro.sonant && EstatRepro.joc == e.nom && EstatRepro.seq == id
@@ -217,7 +221,11 @@ private fun FilaPista(b: Biblioteca, e: Emissora, ids: List<Int>, i: Int, id: In
     val et = remember(e.nom, id, marcaP) { Marques.etiqueta(e.nom, id) }
     val pendent = destaca && esJoc && et == 0          // sense etiqueta després de prémer «Valida del tot»
     val inactiva = remember(e, id, marcaP, App.versio) { EdicioLlista.inactiva(b, e, id) }          // llista: desactivada (no sona)
-    Row(Modifier.fillMaxWidth().background(if (sona) M.tint.copy(alpha = 0.45f) else if (pendent) M.error.copy(alpha = 0.14f) else M.fons.copy(alpha = 0f))
+    // lliscar per treure (llistes pròpies): la fila segueix el dit i, passat un terç de l'amplada, es treu
+    var dx by remember(e.nom, id) { mutableFloatStateOf(0f) }
+    val lliscar = if (treu == null) Modifier else Modifier.graphicsLayer { translationX = dx; alpha = 1f - (kotlin.math.abs(dx) / (size.width.coerceAtLeast(1f))).coerceIn(0f, 0.7f) }
+        .pointerInput(id, treu) { detectHorizontalDragGestures(onDragEnd = { if (kotlin.math.abs(dx) > size.width / 3f) { dx = 0f; treu() } else dx = 0f }, onDragCancel = { dx = 0f }) { _, d -> dx += d } }
+    Row(Modifier.fillMaxWidth().then(lliscar).background(if (sona) M.tint.copy(alpha = 0.45f) else if (pendent) M.error.copy(alpha = 0.14f) else M.fons.copy(alpha = 0f))
         .premsable(0.985f, vibra = false, llarg = { nav.obreMenu(e.nom, id) }) {
             if (triada != null) alterna() else { val so = EdicioLlista.perSonar(b, e, ids, id); Pl.play(ctx, b, e, so, if (so === ids) i else so.indexOf(id).coerceAtLeast(0)) } }.padding(start = 20.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically) {
