@@ -19,8 +19,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -141,6 +139,8 @@ fun CapaJugador(b: Biblioteca) {
         val pan = nav.panell
         val pest = PestanyesJugador.llista.firstOrNull { it.id == pan }
         if (pest != null) Full(t(pest.titol), { nav.tancaPanell() }) { pest.contingut { nav.tancaPanell() } }
+        else if (pan == P_MES) Full(t("Més opcions"), { nav.tancaPanell() }) { PanellMes(b, s) }
+        else if (pan == P_CUA) Full(t("Cua"), { nav.tancaPanell() }) { PanellCua(b, s) }
     }
 }
 
@@ -193,7 +193,8 @@ private fun ContingutJugador(b: Biblioteca, s: Sonant, arrossega: (Float) -> Uni
                 BotoIcona(CamiIcones.AVALL, { nav.tancaJugador() }, mida = 44.dp, icona = 30.dp, desc = t("Tanca el reproductor"))
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                     Tx(if (eLlista != null && eLlista.esLlista) t("Reproduint llista") else t("Reproduint"), Tipus.micro, M.tenu)
-                    Tx(eLlista?.let { titolAlbum(it) } ?: "", Tipus.etiqueta, M.text)
+                    // d'on ve: tocar-lo tanca el reproductor i obre la llista o l'àlbum
+                    Tx(eLlista?.let { titolAlbum(it) } ?: "", Tipus.etiqueta, M.text, if (eLlista != null) Modifier.premsable(0.95f) { nav.tancaJugador(); nav.obreAlbum(eLlista.nom) } else Modifier)
                 }
                 BotoIcona(CamiIcones.ATURA, { Pl.atura(); nav.tancaJugador() }, mida = 44.dp, icona = 22.dp, color = M.tenu, desc = t("Atura"))
             }
@@ -205,9 +206,8 @@ private fun ContingutJugador(b: Biblioteca, s: Sonant, arrossega: (Float) -> Uni
         Row(Modifier.fillMaxWidth().padding(top = 24.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Tx(if (sonant) (nomCanco ?: EstatRepro.titol) else "-", Tipus.titol, M.text)
-                Tx(e?.let { titolAlbum(it) } ?: "", Tipus.cos, M.tenu)
+                Tx(e?.let { titolAlbum(it) } ?: "", Tipus.cos, M.tenu, if (e != null) Modifier.premsable(0.95f) { nav.tancaJugador(); nav.obreAlbum(e.nom) } else Modifier)          // el joc: obre el seu àlbum
             }
-            BotoIcona(CamiIcones.CONCERT, { nav.obreConcert() }, mida = 44.dp, color = M.tenu, desc = t("Mode concert"))          // mode concert (pantalla completa)
             BotoIcona(CamiIcones.ALEATORI, { Pl.alterna() }, mida = 44.dp, color = if (Pl.aleatori) M.accent else M.tenu, desc = t("Aleatori"))
         }
         // mode comparació: què sona si no és l'original (driver B o sense efectes)
@@ -220,11 +220,10 @@ private fun ContingutJugador(b: Biblioteca, s: Sonant, arrossega: (Float) -> Uni
             BotoIcona(CamiIcones.SEGUENT, { Pl.salta(1) }, mida = 64.dp, icona = 36.dp, desc = t("Següent"))
         }
         EstatRepro.error?.let { Tx(it, Tipus.petit, M.error, Modifier.padding(top = 6.dp), 3) }
-        // pestanyes del reproductor (extensibles: el bloc d'efectes hi afegirà «Efectes»)
-        LazyRow(Modifier.fillMaxWidth().padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
-            items(PestanyesJugador.llista, key = { it.id }) { pe ->
-                Xip(t(pe.titol) + pe.etiqueta().let { if (it.isEmpty()) "" else " $it" }, pe.activa(), pe.icona) { nav.obrePanell(pe.id) }
-            }
+        // (2026-11-29) menys botons: la cua i «Més opcions» (concert, efectes, canals, bucles, visual, compara i jocs semblants) en un full
+        Row(Modifier.fillMaxWidth().padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
+            Xip(t("Cua"), false, CamiIcones.CUA) { nav.obrePanell(P_CUA) }
+            Xip(t("Més opcions"), PestanyesJugador.llista.any { it.activa() }, CamiIcones.MES) { nav.obrePanell(P_MES) }
         }
         // a sota, el visualitzador (barres o oscil·loscopi, segons Ajustos)
         Visualitzador(Modifier.fillMaxWidth().weight(1f).heightIn(min = 40.dp).padding(top = 12.dp, bottom = 12.dp), M.accent, mirall = true)
@@ -273,5 +272,43 @@ private fun BarraProgres() {
                 Tx("%d:%02d".format(sg / 60, sg % 60), Tipus.micro, M.tenu)          // només el temps transcorregut: no se sap la durada total
             }
         }
+    }
+}
+
+private const val P_MES = "mes"
+private const val P_CUA = "cua"
+
+/** Full «Més opcions» del reproductor: el mode concert, les pestanyes d'abans (efectes, canals, bucles, visual, compara) i les llistes automàtiques on surt el joc que sona. */
+@Composable
+private fun PanellMes(b: Biblioteca, s: Sonant) {
+    val nav = LocalNav.current
+    FilaOpcio(CamiIcones.CONCERT, t("Mode concert")) { nav.tancaPanell(); nav.obreConcert() }
+    for (pe in PestanyesJugador.llista) FilaOpcio(pe.icona, t(pe.titol) + pe.etiqueta().let { if (it.isEmpty()) "" else " · $it" } + (if (pe.activa()) " •" else ""), if (pe.activa()) M.accent else M.text) { nav.obrePanell(pe.id) }
+    val e = s.joc
+    val semblants = remember(b, e, cat.gbdsmixxx.App.versio) {
+        if (e == null || e.esLlista || e.ids.isEmpty()) emptyList()
+        else { val alb = RadioDades.emissoraDe(b.clauDe(e, e.ids[0])); b.emissores.filter { it.esLlista && !it.autoGrup.isNullOrEmpty() && it.ids.any { id -> RadioDades.emissoraDe(b.clauDe(it, id)) == alb } }.sortedBy { it.ids.size }.take(4) }
+    }
+    if (semblants.isNotEmpty()) {
+        Tx(t("Semblants"), Tipus.etiqueta, M.tenu, Modifier.padding(top = 6.dp))
+        for (l in semblants) FilaOpcio(CamiIcones.NOTA, titolAlbum(l)) { nav.tancaJugador(); nav.obreAlbum(l.nom) }
+    }
+}
+
+/** Full «Cua»: les cançons que sonaran després (en l'ordre d'ara, amb l'aleatori si hi és); tocar-ne una hi salta. */
+@Composable
+private fun PanellCua(b: Biblioteca, s: Sonant) {
+    val l = RadioMotor.llista; val pos = RadioMotor.pos
+    EstatRepro.seq
+    val eo = s.origen
+    if (l == null || eo == null || l.ids.isEmpty()) { Tx(t("Cap cançó"), Tipus.cos, M.tenu); return }
+    val n = l.ids.size
+    val seg = (1 until minOf(n, 51)).map { (pos + it) % n }
+    if (seg.isEmpty()) Tx(t("Cap cançó"), Tipus.cos, M.tenu)
+    for (k in seg) {
+        val id = l.ids[k]
+        val ej = jocDeCanco(b, eo, id)
+        val nom = if (eo.esLlista && ej != null && !ej.esLlista) b.etiq(ej, RadioDades.idDe(b.clauDe(eo, id))) + " · " + titolAlbum(ej) else b.etiq(eo, id)
+        FilaOpcio(null, nom) { Pl.salta((k - pos + n) % n) }
     }
 }

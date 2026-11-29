@@ -188,6 +188,7 @@ val TEXTOS_CONCERT = listOf(
     arrayOf("Surt del concert", "Exit concert mode", "Salir del concierto"), arrayOf("Mostra els controls", "Show the controls", "Mostrar los controles"),
     arrayOf("Esborra el text", "Clear text", "Borrar el texto"), arrayOf("Més opcions", "More options", "Más opciones"),
     arrayOf("Mou amunt", "Move up", "Subir"), arrayOf("Mou avall", "Move down", "Bajar"),
+    arrayOf("Cua", "Queue", "Cola"), arrayOf("Semblants", "Similar", "Similares"),
     arrayOf("Marca que va bé", "Mark as working", "Marcar que funciona"), arrayOf("Marca que no va", "Mark as not working", "Marcar que no funciona"),
     arrayOf("Reobre la validació", "Reopen validation", "Reabrir la validación"),
     arrayOf("Falten {n} pistes per etiquetar", "{n} tracks left to label", "Faltan {n} pistas por etiquetar"),
