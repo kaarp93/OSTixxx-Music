@@ -187,8 +187,8 @@ private fun FilaPista(b: Biblioteca, e: Emissora, ids: List<Int>, i: Int, id: In
         verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.width(34.dp), contentAlignment = Alignment.CenterStart) { if (sona) BarresMusica(accent) else Tx("${i + 1}", Tipus.etiqueta, M.tenu) }
         Column(Modifier.weight(1f).padding(vertical = 10.dp)) {
+            // un sol nom: el de l'usuari si n'hi ha (abans, a sota, el de sèrie: «Battle» i «Cançó 3»)
             Tx(if (nomP.isEmpty()) etiq else nomP, Tipus.cosFort, if (sona) accent else M.text, linies = 2)
-            if (nomP.isNotEmpty() && nomP != etiq) Tx(etiq, Tipus.petit, M.tenu)
         }
         if (ordena) {
             BotoIcona(CamiIcones.AMUNT, { Marques.mouPista(e.nom, ids, i, -1); canvia() }, mida = 40.dp, icona = 20.dp, color = M.tenu, desc = t("Mou amunt"))

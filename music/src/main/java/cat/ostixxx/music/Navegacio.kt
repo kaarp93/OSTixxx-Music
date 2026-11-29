@@ -142,6 +142,8 @@ fun MusicArrel(triaFitxers: () -> Unit, triaCarpeta: () -> Unit, triaDrivers: ()
     val ctx = LocalContext.current
     RellotgesRepro()
     val b = App.bib
+    // noms de pista desats només a l'àlbum abans de l'arreglo: un cop per biblioteca passen al lloc d'on els llegeix tota l'app
+    LaunchedEffect(b) { if (b != null) Marques.migraNoms() }
     // Llistes automàtiques (abans a l'Inici, ara un cop per biblioteca): [bloc de càrrega] es regeneren o s'apliquen a la biblioteca d'ara (App.bib)
     val nAlbums = remember(b, App.versio) { b?.emissores?.count { !it.esLlista && it.ids.isNotEmpty() } ?: 0 }
     LaunchedEffect(b, Libretro.versio, nAlbums) {

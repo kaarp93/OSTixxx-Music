@@ -143,7 +143,11 @@ fun MenuCancoMusic(b: Biblioteca, e: Emissora, id: Int, tanca: () -> Unit) {
             Tx(t("Títol de la cançó"), Tipus.etiqueta, M.tenu)
             Camp(titol, t("Títol de la cançó")) { titol = it }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                BotoPle(t("Desa"), CamiIcones.FET, Modifier.weight(1f)) { if (titol.isBlank()) RadioDades.noms.remove(clau) else RadioDades.noms[clau] = titol.trim(); fet() }
+                BotoPle(t("Desa"), CamiIcones.FET, Modifier.weight(1f)) {
+                    if (titol.isBlank()) RadioDades.noms.remove(clau) else RadioDades.noms[clau] = titol.trim()
+                    // el mateix nom al de la pista de l'àlbum (Marques), perquè no n'hi hagi dos de diferents (també des d'una llista: l'àlbum real de la cançó)
+                    b.perNom(RadioDades.emissoraDe(clau))?.let { er -> Marques.posaNomPista(er.nom, RadioDades.idDe(clau), titol) }
+                    fet() }
                 BotoTonal(t("Cancel·la"), null, Modifier.weight(1f)) { mode = 0 }
             }
         }

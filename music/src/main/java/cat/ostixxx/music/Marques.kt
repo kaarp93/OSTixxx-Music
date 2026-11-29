@@ -25,6 +25,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import cat.gbdsmixxx.App
+import cat.gbdsmixxx.RadioDades
 import cat.gbdsmixxx.t
 
 /**
@@ -80,7 +81,31 @@ object Marques {
     }
     /** Nom que l'autor dona a una pista en provar-la; buit = sense nom. */
     fun nomPista(nom: String, id: Int) = du.str(PN, nom, id)
-    fun posaNomPista(nom: String, id: Int, v: String) { if (v.isBlank()) du.treu(PN, nom, id) else du.posaStr(PN, nom, id, v.trim()); Reports.desaAlbum(nom); cataloga(nom) }
+    /**
+     * Nom de pista de l'usuari. Abans es desava només aquí (Marques) i el reproductor, les llistes i la cerca llegien el de `RadioDades.noms` (el d'«Edita les etiquetes»
+     * i el que posa «Valida del tot», «Cançó 3»): l'àlbum ensenyava tots dos («Battle» i, a sota, «Cançó 3») i fora de l'àlbum el nom no hi era. Ara es desa als dos llocs.
+     */
+    fun posaNomPista(nom: String, id: Int, v: String) {
+        if (v.isBlank()) du.treu(PN, nom, id) else du.posaStr(PN, nom, id, v.trim()); Reports.desaAlbum(nom); cataloga(nom)
+        val b = App.bib ?: return; val e = b.perNom(nom) ?: return; val k = b.clauDe(e, id)
+        if (v.isBlank()) RadioDades.noms.remove(k) else RadioDades.noms[k] = v.trim()
+        RadioDades.desa(); b.refaLlistes(); App.versio++
+    }
+    private val AUTO = Regex("^(Cançó|Jingle|SFX|Song|Canción) \\d+$")
+    /**
+     * Una vegada per biblioteca: els noms de pista desats només aquí (abans de l'arreglo) passen a `RadioDades.noms`, si allà no n'hi ha cap o hi ha el nom automàtic
+     * («Cançó 3») que posa «Valida del tot». Un nom que l'usuari ha posat a «Edita les etiquetes» no es toca.
+     */
+    fun migraNoms() {
+        val b = App.bib ?: return; var n = 0
+        for ((alb, pista, v) in du.totes(PN)) {
+            if (pista == null || v !is String || v.isBlank()) continue
+            val e = b.perNom(alb) ?: continue; val k = b.clauDe(e, pista); val ara = RadioDades.noms[k]
+            if (ara == v) continue
+            if (ara == null || AUTO.matches(ara)) { RadioDades.noms[k] = v; n++ }
+        }
+        if (n > 0) { RadioDades.desa(); b.refaLlistes(); App.versio++ }
+    }
     fun posaEtiqueta(nom: String, id: Int, v: Int) { du.posaInt(PE, nom, id, v); Reports.desaAlbum(nom); cataloga(nom) }
     /** Mou la pista `i` de la llista `ids` una posició (`delta` = -1 amunt, +1 avall) i desa l'ordre sencer de l'àlbum. */
     fun mouPista(nom: String, ids: List<Int>, i: Int, delta: Int) {
