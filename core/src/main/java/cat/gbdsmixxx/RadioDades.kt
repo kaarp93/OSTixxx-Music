@@ -15,6 +15,9 @@ object RadioDades {
 
     val noms = HashMap<String, String>()
     val ocults = HashSet<String>()
+    /** Cançons desactivades d'una llista de l'usuari (no sonen, però s'hi queden): `clauInactiva(llista, clau)`. */
+    val inactives = HashSet<String>()
+    fun clauInactiva(llista: String, clau: String) = llista + "\n" + clau
     val llistes = ArrayList<Llista>()
     /** BPM i tonalitat d'una cançó que s'ha posat en un deck i s'ha reproduït (tonica -1 = tonalitat desconeguda; confiança en %). */
     /** `bucle`: 1 = la cançó fa bucle, 0 = no en fa (acaba sola: efectes, fanfàrries...), 2 = analitzada però no s'ha pogut saber, -1 = encara no analitzada. */
@@ -74,7 +77,7 @@ object RadioDades {
     }
 
     private fun aplica(r: DadesBin.Radio) {
-        noms.putAll(r.noms); ocults.addAll(r.ocults)
+        noms.putAll(r.noms); ocults.addAll(r.ocults); inactives.addAll(r.inactives)
         for ((n, cs) in r.llistes) llistes.add(Llista(n, cs.toMutableList()))
         for ((k, a) in r.analisi) if (a.size >= 6) analisi[k] = Analisi(a[0], a[1], a[2] != 0, a[3], a[4], a[5])
         for ((k, a) in r.combos) combos[k] = IntArray(4) { a.getOrElse(it) { -1 } }
@@ -84,7 +87,7 @@ object RadioDades {
 
     /** Còpia de totes les dades (es fa al fil que desa; l'escriptura va en un altre fil). */
     private fun instantania() = DadesBin.Radio(HashMap(noms), HashSet(ocults), llistes.map { it.nom to it.cancons.toList() },
-        analisi.mapValues { (_, a) -> intArrayOf(a.bpm, a.tonica, if (a.major) 1 else 0, a.confianca, a.bucle, a.beats) }, combos.mapValues { it.value.copyOf() }, tipus.mapValues { it.value.copyOf() }, tempsMax, bucles)
+        analisi.mapValues { (_, a) -> intArrayOf(a.bpm, a.tonica, if (a.major) 1 else 0, a.confianca, a.bucle, a.beats) }, combos.mapValues { it.value.copyOf() }, tipus.mapValues { it.value.copyOf() }, tempsMax, bucles, HashSet(inactives))
 
     /** Secció «RDIO» de la còpia `.ostx`. Cal cridar-la al fil principal (la UI hi canvia les col·leccions). */
     @Synchronized fun exportaBytes(): ByteArray = DadesBin.radioBytes(instantania())
@@ -100,7 +103,7 @@ object RadioDades {
         val (r, n) = synchronized(this) { DadesBin.fusionaRadio(instantania(), imp, substitueix) }
         if (n == 0 && !substitueix) return 0
         fitxer?.let { f -> if (f.exists()) try { f.copyTo(File(f.path + ".abans_ostx"), true) } catch (e: Throwable) { } }
-        synchronized(this) { noms.clear(); ocults.clear(); llistes.clear(); analisi.clear(); combos.clear(); tipus.clear(); aplica(r) }
+        synchronized(this) { noms.clear(); ocults.clear(); inactives.clear(); llistes.clear(); analisi.clear(); combos.clear(); tipus.clear(); aplica(r) }
         desa()
         return n
     }
@@ -110,6 +113,7 @@ object RadioDades {
         fun es(k: String) = prefixos.any { emissoraDe(k).startsWith(it) }
         noms.keys.removeAll { es(it) }
         ocults.removeAll { es(it) }
+        inactives.removeAll { es(it.substringAfter('\n')) }
         analisi.keys.removeAll { es(it) }
         combos.keys.removeAll { es(it) }
         tipus.keys.removeAll { es(it) }

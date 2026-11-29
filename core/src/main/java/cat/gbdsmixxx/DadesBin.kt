@@ -13,7 +13,9 @@ object DadesBin {
     class Radio(
         val noms: Map<String, String>, val ocults: Set<String>, val llistes: List<Pair<String, List<String>>>,
         /** bpm, tònica, major (0/1), confiança, bucle, beats */
-        val analisi: Map<String, IntArray>, val combos: Map<String, IntArray>, val tipus: Map<String, IntArray>, val tempsMax: Int, val bucles: Int)
+        val analisi: Map<String, IntArray>, val combos: Map<String, IntArray>, val tipus: Map<String, IntArray>, val tempsMax: Int, val bucles: Int,
+        /** Cançons desactivades d'una llista (no sonen però s'hi queden): «nom de la llista\nclau». Opcional, al final (2026-11-29): els fitxers d'abans no en porten. */
+        val inactives: Set<String> = emptySet())
 
     val MAGIC_RADIO = Durable.magic("OXRD")
     private fun escriuRadioA(d: java.io.DataOutputStream, r: Radio) {
@@ -23,6 +25,7 @@ object DadesBin {
         d.writeInt(r.llistes.size); for ((n, cs) in r.llistes) { Durable.escriuText(d, n); d.writeInt(cs.size); for (c in cs) Durable.escriuText(d, c) }
         mapa(r.analisi); mapa(r.combos); mapa(r.tipus)
         d.writeInt(r.tempsMax); d.writeInt(r.bucles)
+        if (r.inactives.isNotEmpty()) { d.writeInt(r.inactives.size); for (k in r.inactives) Durable.escriuText(d, k) }
     }
     private fun llegeixRadioDe(d: java.io.DataInputStream): Radio {
         fun mapa(): Map<String, IntArray> { val m = LinkedHashMap<String, IntArray>(); repeat(d.readInt()) { val k = Durable.llegeixText(d); val n = d.readInt(); require(n in 0..1024); m[k] = IntArray(n) { d.readInt() } }; return m }
@@ -30,7 +33,9 @@ object DadesBin {
         val ocults = LinkedHashSet<String>(); repeat(d.readInt()) { ocults.add(Durable.llegeixText(d)) }
         val llistes = ArrayList<Pair<String, List<String>>>(); repeat(d.readInt()) { val n = Durable.llegeixText(d); val k = d.readInt(); llistes.add(n to List(k) { Durable.llegeixText(d) }) }
         val an = mapa(); val co = mapa(); val ti = mapa()
-        return Radio(noms, ocults, llistes, an, co, ti, d.readInt(), d.readInt())
+        val tm = d.readInt(); val bu = d.readInt()
+        val ina = LinkedHashSet<String>(); if (d.available() > 0) repeat(d.readInt()) { ina.add(Durable.llegeixText(d)) }
+        return Radio(noms, ocults, llistes, an, co, ti, tm, bu, ina)
     }
     fun escriuRadio(f: File, r: Radio) = Durable.escriuDades(f, MAGIC_RADIO, 1) { d -> escriuRadioA(d, r) }
     fun llegeixRadio(f: File): Radio? = Durable.llegeixDades(f, MAGIC_RADIO, 1) { _, d -> llegeixRadioDe(d) }
@@ -38,7 +43,7 @@ object DadesBin {
     fun radioBytes(r: Radio): ByteArray { val bo = java.io.ByteArrayOutputStream(); java.io.DataOutputStream(bo).use { escriuRadioA(it, r) }; return bo.toByteArray() }
     fun radioDeBytes(b: ByteArray): Radio = llegeixRadioDe(java.io.DataInputStream(java.io.ByteArrayInputStream(b)))
     /** Quantes dades porta una ràdio (per al resum de la còpia). */
-    fun compta(r: Radio): Int = r.noms.size + r.ocults.size + r.llistes.size + r.analisi.size + r.combos.size + r.tipus.size
+    fun compta(r: Radio): Int = r.noms.size + r.ocults.size + r.llistes.size + r.analisi.size + r.combos.size + r.tipus.size + r.inactives.size
 
     /**
      * Fusiona la ràdio importada `imp` amb la d'aquí (`local`). Sense `substitueix`: noms, anàlisi, combinacions i tipus que aquí no hi són s'afegeixen (si ja hi són, es
@@ -58,7 +63,8 @@ object DadesBin {
             else for (c in cs) if (c !in ara.second) { ara.second.add(c); n++ }
         }
         val r = Radio(noms, ocults, llistes, uneix(local.analisi, imp.analisi), uneix(local.combos, imp.combos), uneix(local.tipus, imp.tipus),
-            if (local.tempsMax != 0) local.tempsMax else imp.tempsMax, if (local.bucles != 0) local.bucles else imp.bucles)
+            if (local.tempsMax != 0) local.tempsMax else imp.tempsMax, if (local.bucles != 0) local.bucles else imp.bucles,
+            LinkedHashSet(local.inactives).also { for (k in imp.inactives) if (it.add(k)) n++ })
         return r to n
     }
 

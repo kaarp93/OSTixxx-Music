@@ -60,6 +60,12 @@ fun PantallaAlbum(b: Biblioteca, e: Emissora) {
     val ids = remember(b, e, App.versio, marcaP) { cancons(b, e) }          // `e` (no només el nom): la llista TOP 50 refeta és un objecte nou (`LlistaTop`)
     var marca by remember(e.nom) { mutableIntStateOf(Marques.estat(e.nom)) }
     var ordena by remember(e.nom) { mutableStateOf(false) }
+    // llistes de l'usuari (2026-11-29): mode selecció (treure, moure, desactivar), amb «Desfés»
+    val propia = EdicioLlista.propia(e)
+    var selecciona by remember(e.nom) { mutableStateOf(false) }
+    var triades by remember(e.nom) { mutableStateOf(setOf<Int>()) }
+    var desfer by remember(e.nom) { mutableStateOf<Pair<String, () -> Unit>?>(null) }
+    LaunchedEffect(desfer) { if (desfer != null) { kotlinx.coroutines.delay(6000); desfer = null } }
     val esJoc = !e.esLlista
     // «Valida del tot» (`Validacio`): un àlbum definitiu al catàleg no mostra els controls de validació (es tornen a obrir des del menú ⋮ d'una pista)
     val ambClau = remember(e) { Validacio.clau(e) != null }
@@ -117,7 +123,7 @@ fun PantallaAlbum(b: Biblioteca, e: Emissora) {
                         { if (marca == 2) { marca = 0; Marques.posa(e.nom, titolAlbum(e), 0, "") } else nav.obreDialeg(D_MOTIU) })
                     if (e.esLlista && e.llistaIdx >= 0) BotoIcona(CamiIcones.ESBORRA, { nav.obreDialeg(D_ESBORRA) }, mida = 48.dp, color = M.tenu, desc = t("Esborra la llista"))
                     Spacer(Modifier.weight(1f))
-                    BotoPlay(false, { if (ids.isNotEmpty()) Pl.play(ctx, b, e, ids, if (Pl.aleatori) ids.indices.random() else 0) }, mida = 64.dp, color = pal.accent, sobre = pal.sobreAccent)
+                    BotoPlay(false, { val so = EdicioLlista.perSonar(b, e, ids); if (so.isNotEmpty()) Pl.play(ctx, b, e, so, if (Pl.aleatori) so.indices.random() else 0) }, mida = 64.dp, color = pal.accent, sobre = pal.sobreAccent)
                 }
             }
             if (candidat) item(key = "candidat", contentType = "candidat") { BlocCandidat(ctx, e) { nav.enrere() } }
@@ -140,12 +146,39 @@ fun PantallaAlbum(b: Biblioteca, e: Emissora) {
                     }
                 }
             }
+            if (propia && ids.isNotEmpty()) item(key = "eines_llista", contentType = "eines") {
+                LazyRow(Modifier.padding(bottom = 8.dp), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    item(key = "sel") { Xip(if (selecciona) t("Fet") else t("Selecciona"), selecciona, CamiIcones.FET) { selecciona = !selecciona; triades = emptySet(); ordena = false } }
+                    if (!selecciona) item(key = "ordena") { Xip(t("Ordena"), ordena, CamiIcones.ORDENA) { ordena = !ordena } }
+                    if (selecciona) {
+                        item(key = "tot") { Xip(t("Totes"), triades.size == ids.size, null) { triades = if (triades.size == ids.size) emptySet() else ids.toSet() } }
+                        if (triades.isNotEmpty()) {
+                            item(key = "treu") { Xip(t("Treu") + " (" + triades.size + ")", false, CamiIcones.ESBORRA) {
+                                val n = triades.size; val u = EdicioLlista.treu(b, e, triades); triades = emptySet(); marcaP++
+                                if (u != null) desfer = (t("Cançons tretes") + ": " + n) to u
+                            } }
+                            item(key = "off") { Xip(t("Desactiva"), false, CamiIcones.AMAGA) { EdicioLlista.posaInactiva(b, e, triades, true); marcaP++ } }
+                            item(key = "on") { Xip(t("Activa"), false, CamiIcones.NOTA) { EdicioLlista.posaInactiva(b, e, triades, false); marcaP++ } }
+                            item(key = "amunt") { Xip(t("Mou amunt"), false, CamiIcones.AMUNT) { triades = EdicioLlista.mouTriades(b, e, ids, triades, -1); marcaP++ } }
+                            item(key = "avall") { Xip(t("Mou avall"), false, CamiIcones.BAIX) { triades = EdicioLlista.mouTriades(b, e, ids, triades, 1); marcaP++ } }
+                        }
+                    }
+                }
+            }
             if (ids.isEmpty()) item(key = "buit", contentType = "nota") { Tx(t("Cap cançó"), Tipus.cos, M.tenu, Modifier.padding(20.dp)) }
             itemsIndexed(ids, key = { i, id -> if (unics) "p_$id" else "p_${i}_$id" }, contentType = { _, _ -> "pista" }) { i, id ->
-                FilaPista(b, e, ids, i, id, ordena, valida, marcaP, pal.accent, destaca) { marcaP++ }
+                FilaPista(b, e, ids, i, id, ordena, valida, marcaP, pal.accent, destaca, if (selecciona) (id in triades) else null,
+                    { triades = if (id in triades) triades - id else triades + id }) { marcaP++ }
             }
         }
         BotoEnrere(Modifier.padding(12.dp)) { nav.enrere() }
+        desfer?.let { (txt, f) ->
+            Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(12.dp).clip(RoundedCornerShape(Formes.mitjana)).background(M.supAlta).padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Tx(txt, Tipus.cos, M.text, Modifier.weight(1f))
+                BotoTonal(t("Desfés"), CamiIcones.ACTUALITZA) { f(); desfer = null; marcaP++ }
+            }
+        }
         if (nav.te(D_REVISA) && ids.isNotEmpty()) ModeRevisio(b, e, ids, ctx, { marcaP++; marca = Marques.estat(e.nom) }, {
             // joc següent sense provar (mateix ordre i filtre de consola que la llista)
             val pend = grupsPerConsola(b.emissores.filter { !it.esLlista && it.ids.isNotEmpty() && estatProva(it) == 1 && it.nom != e.nom }, filtreConsolaDesat()).flatMap { it.second }
@@ -174,7 +207,8 @@ fun PantallaAlbum(b: Biblioteca, e: Emissora) {
 
 /** Una pista de l'àlbum: número (o barres si sona), nom, etiquetes de prova o fletxes d'ordre, i el menú. `esJoc` = es veuen les etiquetes (joc no validat del tot). */
 @Composable
-private fun FilaPista(b: Biblioteca, e: Emissora, ids: List<Int>, i: Int, id: Int, ordena: Boolean, esJoc: Boolean, marcaP: Int, accent: androidx.compose.ui.graphics.Color, destaca: Boolean, canvia: () -> Unit) {
+private fun FilaPista(b: Biblioteca, e: Emissora, ids: List<Int>, i: Int, id: Int, ordena: Boolean, esJoc: Boolean, marcaP: Int, accent: androidx.compose.ui.graphics.Color, destaca: Boolean,
+                      triada: Boolean? = null, alterna: () -> Unit = {}, canvia: () -> Unit) {
     val nav = LocalNav.current
     val ctx = LocalContext.current
     val sona = EstatRepro.sonant && EstatRepro.joc == e.nom && EstatRepro.seq == id
@@ -182,17 +216,21 @@ private fun FilaPista(b: Biblioteca, e: Emissora, ids: List<Int>, i: Int, id: In
     val nomP = remember(e.nom, id, marcaP) { Marques.nomPista(e.nom, id) }
     val et = remember(e.nom, id, marcaP) { Marques.etiqueta(e.nom, id) }
     val pendent = destaca && esJoc && et == 0          // sense etiqueta després de prémer «Valida del tot»
+    val inactiva = remember(e, id, marcaP, App.versio) { EdicioLlista.inactiva(b, e, id) }          // llista: desactivada (no sona)
     Row(Modifier.fillMaxWidth().background(if (sona) M.tint.copy(alpha = 0.45f) else if (pendent) M.error.copy(alpha = 0.14f) else M.fons.copy(alpha = 0f))
-        .premsable(0.985f, vibra = false, llarg = { nav.obreMenu(e.nom, id) }) { Pl.play(ctx, b, e, ids, i) }.padding(start = 20.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+        .premsable(0.985f, vibra = false, llarg = { nav.obreMenu(e.nom, id) }) {
+            if (triada != null) alterna() else { val so = EdicioLlista.perSonar(b, e, ids, id); Pl.play(ctx, b, e, so, if (so === ids) i else so.indexOf(id).coerceAtLeast(0)) } }.padding(start = 20.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.width(34.dp), contentAlignment = Alignment.CenterStart) { if (sona) BarresMusica(accent) else Tx("${i + 1}", Tipus.etiqueta, M.tenu) }
+        Box(Modifier.width(34.dp), contentAlignment = Alignment.CenterStart) { if (triada != null) Icona(if (triada) CamiIcones.FET else CamiIcones.AFEGEIX, if (triada) accent else M.tenu, 22.dp)
+            else if (sona) BarresMusica(accent) else Tx("${i + 1}", Tipus.etiqueta, M.tenu) }
         Column(Modifier.weight(1f).padding(vertical = 10.dp)) {
             // un sol nom: el de l'usuari si n'hi ha (abans, a sota, el de sèrie: «Battle» i «Cançó 3»)
-            Tx(if (nomP.isEmpty()) etiq else nomP, Tipus.cosFort, if (sona) accent else M.text, linies = 2)
+            Tx(if (nomP.isEmpty()) etiq else nomP, Tipus.cosFort, if (sona) accent else if (inactiva) M.tenu else M.text, linies = 2)
+            if (inactiva) Tx(t("Desactivada"), Tipus.petit, M.tenu)
         }
         if (ordena) {
-            BotoIcona(CamiIcones.AMUNT, { Marques.mouPista(e.nom, ids, i, -1); canvia() }, mida = 40.dp, icona = 20.dp, color = M.tenu, desc = t("Mou amunt"))
-            BotoIcona(CamiIcones.BAIX, { Marques.mouPista(e.nom, ids, i, 1); canvia() }, mida = 40.dp, icona = 20.dp, color = M.tenu, desc = t("Mou avall"))
+            BotoIcona(CamiIcones.AMUNT, { if (EdicioLlista.propia(e)) EdicioLlista.mou(b, e, ids, i, -1) else Marques.mouPista(e.nom, ids, i, -1); canvia() }, mida = 40.dp, icona = 20.dp, color = M.tenu, desc = t("Mou amunt"))
+            BotoIcona(CamiIcones.BAIX, { if (EdicioLlista.propia(e)) EdicioLlista.mou(b, e, ids, i, 1) else Marques.mouPista(e.nom, ids, i, 1); canvia() }, mida = 40.dp, icona = 20.dp, color = M.tenu, desc = t("Mou avall"))
         } else if (esJoc) {
             val sg = if (et == 0) remember(etiq) { Marques.suggeriment(etiq) } else 0
             Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
