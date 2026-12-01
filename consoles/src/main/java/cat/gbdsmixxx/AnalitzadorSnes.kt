@@ -177,7 +177,9 @@ object AnalitzadorSnes {
         while (fet < n) { val q = minOf(1024, n - fet); s.executa(buf, q); for (i in 0 until 2 * q) e += Math.abs(buf[i].toInt()); fet += q }
         return e
     }
-    /** Mostres d'àudio (32040 Hz) amb què s'espera que el motor hagi arrencat; passa dels 20000 que fa servir `SnesSpc` per als ports pendents. */
+    /** Fotograma fins al qual l'analitzador prem Start (i A); després només A. */
+    const val START_FINS = 1900
+        /** Mostres d'àudio (32040 Hz) amb què s'espera que el motor hagi arrencat; passa dels 20000 que fa servir `SnesSpc` per als ports pendents. */
     private const val ARRENCA = 24000
     /** Temps (mostres) que es deixa al motor després dels codis d'inici, abans de demanar-li cap cançó. */
     const val ESPERA = 16000
@@ -258,9 +260,9 @@ object AnalitzadorSnes {
     }
 
     /** Una crida gravada: SP després del JSL, adreça, A, X, Y, mida dels registres (1 = A de 16 bits, 2 = X/Y de 16 bits), fotograma; entrades = WRAM llegida abans d'escriure-la. */
-    class GravCrida(val sp: Int, val adr: Int, val a: Int, val x: Int, val y: Int, val mida: Int, val frame: Int) {
-        val entrades = LinkedHashMap<Int, Int>(); val escrits = HashSet<Int>(); var so = false
-        fun clau() = listOf(adr, a, x, y, mida) + entrades.entries.map { (it.key shl 8) or it.value }
+    class GravCrida(val sp: Int, val adr: Int, val a: Int, val x: Int, val y: Int, val mida: Int, val frame: Int, val curta: Boolean = false, val dbr: Int = 0) {
+        val entrades = LinkedHashMap<Int, Int>(); val escrits = HashSet<Int>(); var so = false; var vist = false
+        fun clau() = listOf(adr, a, x, y, mida, dbr) + entrades.entries.map { (it.key shl 8) or it.value }
     }
 
     /**
@@ -282,8 +284,9 @@ object AnalitzadorSnes {
                 if (i > 0) b.append(";w").append(((k.frame - l[i - 1].frame) * 534).coerceIn(534, 16020))
                 for ((o, v) in k.entrades) b.append(if (i == idx && o == param) ";n%X".format(o) else ";m%X=%X".format(o, v))
                 if (k.x != 0 || k.y != 0) b.append(";x%X:%X".format(k.x, k.y))
+                if (k.dbr != 0) b.append(";D%X".format(k.dbr))
                 val a = if (k.mida and 1 != 0) k.a else k.a and 255
-                b.append(";c%X/%s".format(k.adr, fl(k.mida))).append(if (i == idx && param == -1) "v" else "=%X".format(a))
+                b.append(";c%X/%s%s".format(k.adr, fl(k.mida), if (k.curta) "j" else "")).append(if (i == idx && param == -1) "v" else "=%X".format(a))
             }
             return b.toString()
         }
@@ -329,10 +332,13 @@ object AnalitzadorSnes {
         cpu.alJsl = { t, av -> jslAbans?.invoke(t, av); val sp = cpu.sp; actives.removeAll { it[0] <= sp }; actives.add(intArrayOf(sp, t, cpu.a and 0xFFFF, (if (cpu.fm) 0 else 1) or (if (cpu.fx) 0 else 2))) }
         // Gravació (2026-12-01, com l'analitzador de GB): cada crida JSL amb els seus registres d'entrada i els bytes de la WRAM baixa que llegeix abans d'haver-los escrit
         // (els paràmetres que el joc li deixa); les que escriuen als ports, en ordre, són les crides de so. I el primer KON del DSP (la primera nota).
-        val fr = ArrayList<GravCrida>(); val cridesSo = ArrayList<GravCrida>(); var kon1 = -1
+        val fr = ArrayList<GravCrida>(); val cridesSo = ArrayList<GravCrida>(); val totesSo = ArrayList<GravCrida>(); var kon1 = -1
         val jsl2 = cpu.alJsl
         cpu.alJsl = { t, av -> jsl2?.invoke(t, av); val sp = cpu.sp; fr.removeAll { it.sp <= sp }
-            fr.add(GravCrida(sp, t, cpu.a and 0xFFFF, cpu.x, cpu.y, (if (cpu.fm) 0 else 1) or (if (cpu.fx) 0 else 2), bus.frame)) }
+            fr.add(GravCrida(sp, t, cpu.a and 0xFFFF, cpu.x, cpu.y, (if (cpu.fm) 0 else 1) or (if (cpu.fx) 0 else 2), bus.frame, false, cpu.dbr)) }
+        // també les subrutines de JSR (Super Street Fighter II: «toca la cançó A» és C0:0B55, una JSR amb el banc de dades $87)
+        cpu.alJsr = { t -> val sp = cpu.sp; fr.removeAll { it.sp <= sp }
+            fr.add(GravCrida(sp, t, cpu.a and 0xFFFF, cpu.x, cpu.y, (if (cpu.fm) 0 else 1) or (if (cpu.fx) 0 else 2), bus.frame, true, cpu.dbr)) }
         bus.alWram = { o, w, v -> if (fr.isNotEmpty()) { val sp = cpu.sp; for (k in fr) { if (k.sp < sp) continue
             if (w) k.escrits.add(o) else if (o !in k.escrits && o !in k.entrades && k.entrades.size < 48 && o < ((sp and 0xFFFF) - 0x40).coerceAtLeast(0x100)) k.entrades[o] = v } } }
         spc.alDsp = { r, v -> if (r == 0x4C && v != 0 && kon1 < 0 && fase >= 1) kon1 = bus.frame }
@@ -342,6 +348,7 @@ object AnalitzadorSnes {
             actives.minByOrNull { it[0] }?.let { k -> if (rutinesSo.size < 12 && k[1] !in rutinesSo) rutinesSo[k[1]] = intArrayOf(k[2], k[3]) }
             fr.removeAll { it.sp < sp }
             fr.minByOrNull { it.sp }?.let { k -> if (!k.so && cridesSo.size < 600) { k.so = true; cridesSo.add(k) } }
+            for (k in fr) if (!k.vist && totesSo.size < 4000) { k.vist = true; totesSo.add(k) }
         }
         try {
             cpu.reset()
@@ -352,7 +359,8 @@ object AnalitzadorSnes {
             for (f in 0 until frames) {
                 bus.frame = f; bus.vblank = true; bus.nmiFlag = true
                 // el joc surt de la pantalla de títol amb Start/A a intervals
-                bus.joy = if (f % 240 in 120..128) 0x1080 else 0
+                // Start només fins a l'arrencada dels menús (2026-12-01): en combat, Start fa la pausa i la música s'atura (Super Street Fighter II); després, només A
+                bus.joy = if (f % 240 in 120..128) (if (f < START_FINS) 0x1080 else 0x0080) else 0
                 if (bus.nmitimen and 0x80 != 0) cpu.nmi()
                 // CPU i SPC700 intercalats instrucció a instrucció (unes 0,4 de l'SPC700 per cada una de la CPU, la proporció de velocitats de la consola): hi ha jocs que
                 // esperen una resposta que l'SPC700 només deixa als ports uns quants cicles (el SMT2: el ressò de l'ordre d'execució de la ROM d'arrencada, que el seu
@@ -439,6 +447,16 @@ object AnalitzadorSnes {
             if (sbp.isNotEmpty()) sb.append("Sondeig sense blocs (seqüència: sons diferents amb el codi 1-24):\n").append(sbp)
             seqTrobada?.let { codis = probaSeq(rom, it, 0..255) }
             if (codis.isEmpty()) seqTrobada = null
+        }
+        // Candidates a «toca la cançó A» (2026-12-01; Super Street Fighter II: C0:0B55, una JSR amb DBR $87, A = 22, 23, 24, 17): rutines de la cadena que escriu als ports
+        // cridades amb valors d'A diferents. El driver es fa cridant-les sense el joc (seqüència `c<adr>/jv` amb `D<banc>`), després de pujar el motor.
+        run {
+            val per = totesSo.groupBy { it.adr }.filter { (_, l) -> l.map { it.a and 255 }.distinct().size >= 2 }
+            if (per.isNotEmpty()) {
+                sb.append("Rutines de so cridades amb A diferents (candidates a «toca la cançó A»):\n")
+                for ((adr, l) in per.entries.sortedBy { it.value.first().frame }.take(12))
+                    sb.append("  \$%06X%s DBR \$%02X: %s\n".format(adr, if (l[0].curta) " (JSR)" else "", l[0].dbr, l.take(16).joinToString(" ") { "f%d A=%02X".format(it.frame, it.a and 255) }))
+            }
         }
         if (codis.isEmpty() && proba && kon1 >= 0 && cridesSo.isNotEmpty()) {
             val r = probaGravacio(rom, cridesSo, kon1, sb)

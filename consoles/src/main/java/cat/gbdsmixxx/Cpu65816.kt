@@ -44,6 +44,8 @@ class Cpu65816(private val b: Bus65816) {
     /** Per a l'analitzador de SNES: cada JSL (adreça de destí de 24 bits, A en aquell moment) i cada RTL. */
     @JvmField var alJsl: ((Int, Int) -> Unit)? = null
     @JvmField var alRtl: (() -> Unit)? = null
+    /** Per a l'analitzador: cada JSR (destí de 24 bits, amb el banc d'ara). */
+    @JvmField var alJsr: ((Int) -> Unit)? = null
     /** Crida una rutina del joc (com un JSL) amb A = `aVal`, en mode natiu i registres de 8 bits; `tornat` es posa a cert quan fa l'RTL de tornada. */
     fun crida(adr: Int, aVal: Int) {
         e = false; fm = true; fx = true; fi = true; fd = false; dp = 0; dbr = 0; sp = 0x1FF0; parada = false; espera = false; curta = false
@@ -163,7 +165,8 @@ class Cpu65816(private val b: Bus65816) {
                 else -> throw IllegalStateException(md)
             }
             "JML" -> if (md == "long") { val t = f24(); pc = t and 0xFFFF; pbr = t shr 16 } else { val t = r24b0(f16()); pc = t and 0xFFFF; pbr = t shr 16 }
-            "JSR" -> if (md == "abs") { val t = f16(); push16((pc - 1) and 0xFFFF); pc = t } else { val ptr = (f16() + xr()) and 0xFFFF; push16((pc - 1) and 0xFFFF); val base = (pbr shl 16) or ptr; pc = b.rd(base) or (b.rd((base and 0xFF0000) or ((ptr + 1) and 0xFFFF)) shl 8) }
+            "JSR" -> { if (md == "abs") { val t = f16(); push16((pc - 1) and 0xFFFF); pc = t } else { val ptr = (f16() + xr()) and 0xFFFF; push16((pc - 1) and 0xFFFF); val base = (pbr shl 16) or ptr; pc = b.rd(base) or (b.rd((base and 0xFF0000) or ((ptr + 1) and 0xFFFF)) shl 8) }
+                alJsr?.invoke((pbr shl 16) or pc) }
             "JSL" -> { val t = f24(); push(pbr); push16((pc - 1) and 0xFFFF); pc = t and 0xFFFF; pbr = t shr 16; alJsl?.invoke(t, a) }
             "RTS" -> pc = (pull16() + 1) and 0xFFFF
             "RTL" -> { pc = (pull16() + 1) and 0xFFFF; pbr = pull(); alRtl?.invoke() }
