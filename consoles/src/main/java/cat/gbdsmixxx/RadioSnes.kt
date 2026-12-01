@@ -450,6 +450,8 @@ class SnesSpc {
     @JvmField var alEscriure: ((Int, Int) -> Unit)? = null
     /** Per a l'analitzador: cada escriptura del programa de so al DSP (registre, valor) i cada lectura d'un port de la CPU (port, valor). */
     @JvmField var alDsp: ((Int, Int) -> Unit)? = null
+    /** Volum fix (1-127) per a tots els registres VOL(L/R) de les veus; 0 = el que escrigui el motor. */
+    @JvmField var volFix = 0
     @JvmField var alLlegeixPort: ((Int, Int) -> Unit)? = null
     /** Per a l'analitzador de SNES: adreça de la instrucció següent de l'SPC700. */
     val pcAra: Int get() = pc
@@ -507,7 +509,10 @@ class SnesSpc {
                 alliberaPendents()
             }
             0xf2 -> dspAddress = d
-            0xf3 -> if (dspAddress and 0x80 == 0) { dsp.write(dspAddress, d); alDsp?.invoke(dspAddress, d) }
+            0xf3 -> if (dspAddress and 0x80 == 0) {
+                // volum fix de les veus (driver amb `v` a la seqüència: Tales of Phantasia): el motor el calcula d'un estat del joc que el driver no té
+                val dd = if (volFix > 0 && (dspAddress and 0x0E) == 0) volFix else d
+                dsp.write(dspAddress, dd); alDsp?.invoke(dspAddress, dd) }
             0xf4, 0xf5, 0xf6, 0xf7 -> portOut[ad - 0xf4] = d
             0xf8 -> aux4 = d
             0xf9 -> aux5 = d
