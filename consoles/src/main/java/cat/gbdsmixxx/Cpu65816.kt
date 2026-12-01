@@ -59,6 +59,15 @@ class Cpu65816(private val b: Bus65816) {
         val v = if (e) 0xFFFA else 0xFFEA; pc = b.rd(v) or (b.rd(v + 1) shl 8)
     }
 
+    /** Interrupció IRQ (temporitzador H/V de la consola, fullsnes «4200h/4211h»): només amb la I de P a zero; el joc l'ha de reconèixer llegint $4211. */
+    fun irq() {
+        if (fi) return
+        espera = false
+        if (!e) push(pbr)
+        push16(pc); push(p() and (if (e) 0xEF else 0xFF)); fi = true; fd = false; pbr = 0
+        val v = if (e) 0xFFFE else 0xFFEE; pc = b.rd(v) or (b.rd(v + 1) shl 8)
+    }
+
     private fun ea(md: String): Int = when (md) {
         "dp" -> (dp + f8()) and 0xFFFF
         "dpx" -> (dp + f8() + xr()) and 0xFFFF

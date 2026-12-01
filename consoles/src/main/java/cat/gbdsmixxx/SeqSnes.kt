@@ -8,10 +8,11 @@ package cat.gbdsmixxx
  *  - `c<adr>[/axv][=<A>]` (CRIDA, 1): JSL a la rutina; `a` = A de 16 bits, `x` = X/Y de 16 bits, `v` = A = codi de la cançó, `h` = A = segon byte del codi (codi = grup × 256 + cançó), `=<A>` = A fix (hex);
  *  - `p<port><valor>` (PORT, 2): un valor (2 xifres hex) a un port (1 xifra);
  *  - `w<mostres>` (ESPERA, 3): l'SPC700 sol, en decimal;
- *  - `r<adr>` (RAM, 4): el codi de la cançó (24 bits, little endian) a la WRAM del banc $7E.
+ *  - `r<adr>` (RAM, 4): el codi de la cançó (24 bits, little endian) a la WRAM del banc $7E;
+ *  - `m<adr>=<valor>` (BYTE, 5): un byte fix (hex) a la WRAM del banc $7E (paràmetres que el joc hi deixa, p. ex. Mystic Quest a $0600-$0603).
  */
 object SeqSnes {
-    const val IPL = 0; const val CRIDA = 1; const val PORT = 2; const val ESPERA = 3; const val RAM = 4
+    const val IPL = 0; const val CRIDA = 1; const val PORT = 2; const val ESPERA = 3; const val RAM = 4; const val BYTE = 5
 
     /** Text (`i;c82908E/x;w8000;p0F0`) -> triplets. Llença si no s'entén. */
     fun llegeix(t: String): IntArray {
@@ -25,6 +26,7 @@ object SeqSnes {
                 'p' -> o.addAll(listOf(PORT, p.substring(1, 2).toInt(16), p.substring(2).toInt(16)))
                 'w' -> o.addAll(listOf(ESPERA, p.substring(1).toInt(), 0))
                 'r' -> o.addAll(listOf(RAM, p.substring(1).toInt(16), 0))
+                'm' -> o.addAll(listOf(BYTE, p.substring(1).substringBefore('=').toInt(16), p.substringAfter('=').toInt(16)))
                 else -> throw IllegalArgumentException("pas desconegut: $p")
             }
         }
@@ -49,6 +51,7 @@ object SeqSnes {
                 }
                 PORT -> spc.escriuPort(p1 and 3, p2 and 255)
                 ESPERA -> { var f = 0; while (f < p1) { val q = minOf(1024, p1 - f); spc.executa(buf, q); f += q } }
+                BYTE -> bus.wr(0x7E0000 or (p1 and 0xFFFF), p2 and 255)
                 RAM -> { bus.wr(0x7E0000 or (p1 and 0xFFFF), codi and 255); bus.wr(0x7E0000 or ((p1 + 1) and 0xFFFF), (codi shr 8) and 255); bus.wr(0x7E0000 or ((p1 + 2) and 0xFFFF), (codi shr 16) and 255) }
             }
         }

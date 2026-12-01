@@ -14,6 +14,44 @@ class SnesPrincipal(private val rom: RomSnes, private val spc: SnesSpc) : Bus658
     private val regs = IntArray(0x8000)               // $4200-$437F (índex = adreça - $4200)
     private val portW = IntArray(4); private var brut = false
     var nmitimen = 0; var vblank = false; var nmiFlag = false; private var hbl = false
+    /**
+     * IRQ del temporitzador H/V (2026-12-01, fullsnes «4200h», «4207h-420Ah», «4211h»): l'indicador de $4211 es posa quan el comptador arriba a HTIME/VTIME i es queda posat
+     * fins que el joc el llegeix o desactiva la IRQ; mentre és posat, la CPU hi entra (si la I de P ho deixa).
+     * El fotograma de l'analitzador són 14000 instruccions: les 3000 primeres, el vblank (línies 225-261), i la resta, les línies 0-224; cada línia, 340 punts.
+     */
+    var irqFlag = false
+    /** S'ha escrit $4200 o un temporitzador ($4207-$420A): cal tornar a calcular `posicionsIrq` (el joc pot canviar de mode a mig fotograma). */
+    var irqCanvi = false
+    /** Instrucció del fotograma que s'executa ara (la posa el bucle; per als comptadors H/V). */
+    var posFot = 0
+    /** Línia (V, 0-261) i punt (H, 0-339) d'una instrucció del fotograma, amb el mateix model que `posicionsIrq`. */
+    fun hv(n: Int): IntArray {
+        val (v, fr) = if (n < 3000) { val x = n * 37.0 / 3000; (225 + x.toInt()) to (x - x.toInt()) } else { val x = (n - 3000) * 225.0 / 11000; x.toInt() to (x - x.toInt()) }
+        return intArrayOf(v.coerceIn(0, 261), (fr * 340).toInt().coerceIn(0, 339))
+    }
+    // Comptadors H/V (fullsnes «2137h», «213Ch/213Dh», «213Fh»): llegir $2137 els desa (si WRIO.7, que val 1 en engegar) i activa el bit 6 de $213F;
+    // $213C/$213D donen els 8 bits baixos i, a la segona lectura, el bit 8; llegir $213F esborra el bit 6 i les dues alternances.
+    private var opH = 0; private var opV = 0; private var segonH = false; private var segonV = false; private var latch = false; private var wrio = 0xFF
+    private fun llegeixPpu(o: Int): Int = when (o) {
+        0x2137 -> { if (wrio and 0x80 != 0) { val p = hv(posFot); opH = p[1]; opV = p[0]; latch = true }; 0x21 }
+        0x213C -> { val v = if (segonH) (opH shr 8) and 1 else opH and 255; segonH = !segonH; v }
+        0x213D -> { val v = if (segonV) (opV shr 8) and 1 else opV and 255; segonV = !segonV; v }
+        0x213E -> 0x01
+        0x213F -> { val v = (if (latch) 0x40 else 0) or 0x03; latch = false; segonH = false; segonV = false; v }
+        else -> 0
+    }
+    /** Instruccions del fotograma en què es dispara la IRQ, en ordre (buit si està desactivada). */
+    fun posicionsIrq(): IntArray {
+        val mode = (nmitimen shr 4) and 3; if (mode == 0) return IntArray(0)
+        val ht = (regs[7] or (regs[8] shl 8)) and 0x1FF; val vt = (regs[9] or (regs[10] shl 8)) and 0x1FF
+        fun pos(v: Int, h: Int): Int { val fr = h.coerceIn(0, 339) / 340.0
+            return if (v >= 225) (((v - 225) + fr) * 3000 / 37).toInt().coerceIn(0, 2999) else (3000 + (v + fr) * 11000 / 225).toInt().coerceIn(3000, 13999) }
+        return when (mode) {
+            1 -> IntArray(262) { l -> pos((l + 225) % 262, ht) }.sortedArray()
+            2 -> if (vt < 262) intArrayOf(pos(vt, 0)) else IntArray(0)
+            else -> if (vt < 262) intArrayOf(pos(vt, ht)) else IntArray(0)
+        }
+    }
     var joy = 0
     /** Per a proves: cada escriptura de la CPU als ports (port, valor). */
     @JvmField var alPort: ((Int, Int) -> Unit)? = null
@@ -32,6 +70,7 @@ class SnesPrincipal(private val rom: RomSnes, private val spc: SnesSpc) : Bus658
         if ((bk and 0x7F) < 0x40) {
             if (o < 0x2000) return wram[o].toInt() and 255
             if (o < 0x2100) return 0
+            if (o in 0x2137..0x213F) return llegeixPpu(o)
             if (o < 0x2140) return 0
             if (o < 0x2180) return llegeixPort(o and 3)
             if (o == 0x2180) { val v = wram[wramAdr and 0x1FFFF].toInt() and 255; wramAdr++; return v }
@@ -39,7 +78,7 @@ class SnesPrincipal(private val rom: RomSnes, private val spc: SnesSpc) : Bus658
             if (o < 0x4200) return 0
             if (o < 0x4380) return when (o) {
                 0x4210 -> { val v = (if (nmiFlag) 0x80 else 0) or 2; nmiFlag = false; v }
-                0x4211 -> 0
+                0x4211 -> { val v = if (irqFlag) 0x80 else 0; irqFlag = false; v }
                 0x4212 -> { hbl = !hbl; (if (vblank) 0x80 else 0) or (if (hbl) 0x40 else 0) }
                 0x4214 -> divQ and 255; 0x4215 -> (divQ shr 8) and 255
                 0x4216 -> mulR and 255; 0x4217 -> (mulR shr 8) and 255
@@ -67,14 +106,15 @@ class SnesPrincipal(private val rom: RomSnes, private val spc: SnesSpc) : Bus658
             0x2181 -> wramAdr = (wramAdr and 0x1FF00) or v
             0x2182 -> wramAdr = (wramAdr and 0x100FF) or (v shl 8)
             0x2183 -> wramAdr = (wramAdr and 0xFFFF) or ((v and 1) shl 16)
-            0x4200 -> nmitimen = v
+            0x4200 -> { nmitimen = v; irqCanvi = true; if (v and 0x30 == 0) irqFlag = false }          // desactivar la IRQ també la reconeix (fullsnes)
+            0x4201 -> { if (wrio and 0x80 != 0 && v and 0x80 == 0) { val p = hv(posFot); opH = p[1]; opV = p[0]; latch = true }; wrio = v }
             0x4202 -> mulA = v
             0x4203 -> mulR = mulA * v
             0x4204 -> regs[0x4204 - 0x4200] = v
             0x4205 -> regs[0x4205 - 0x4200] = v
             0x4206 -> { val n = regs[4] or (regs[5] shl 8); if (v == 0) { divQ = 0xFFFF; divR = n } else { divQ = n / v; divR = n % v }; mulR = divR }
             0x420B -> dma(v)
-            in 0x4200..0x437F -> regs[o - 0x4200] = v
+            in 0x4200..0x437F -> { regs[o - 0x4200] = v; if (o in 0x4207..0x420A) irqCanvi = true }
         }
     }
     private fun lectB(o: Int): Int = if (o == 0x2180) { val v = wram[wramAdr and 0x1FFFF].toInt() and 255; wramAdr++; v } else if (o in 0x2140..0x2143) llegeixPort(o and 3) else 0
@@ -181,22 +221,16 @@ object AnalitzadorSnes {
     }
 
     /**
-     * Sondeig sense blocs (2026-12-01, com el driver de Final Fight 3): un SPC700 nou arriba sol a la ROM d'arrencada; s'hi crida la rutina d'inici del joc `ini` amb A = `aIni`
-     * (puja el motor), s'espera i es crida la rutina de cançó `rutina` amb cada valor d'A. Igual que fa `DriverSnesAuto` sense blocs. `rapid`: només si sona al primer segon.
+     * Sondeig sense blocs (2026-12-01, com els drivers de Final Fight 3, Illusion of Time i Joe & Mac): la seqüència `seq` (`SeqSnes`; el codi va a la crida marcada amb `v`)
+     * amb cada valor, igual que farà el driver. Es queden els codis que continuen sonant al cap de 5 s. `rapid`: només si sona alguna cosa diferent al primer segon.
      */
-    fun probaSenseBlocs(rom: RomSnes, ini: Int, aIni: Int, rutina: Int, valors: IntRange, llindar: Long = 100000L, rapid: Boolean = false): List<Int> {
-        fun prepara(): Pair<SnesSpc, Cpu65816>? {
-            val s = SnesSpc(); repeat(100_000) { s.provaPas() }
-            val c = Cpu65816(SnesPrincipal(rom, s))
-            if (ini >= 0 && !cridaRutina(c, s, ini, aIni)) return null
-            energia(s, ESPERA); return s to c
-        }
-        val (b, _) = prepara() ?: return emptyList()
-        if (energia(b, 16000) > llindar) return emptyList()
+    fun probaSeq(rom: RomSnes, seq: String, valors: IntRange, llindar: Long = 100000L, rapid: Boolean = false): List<Int> {
+        val sq = try { SeqSnes.llegeix(seq) } catch (e: Throwable) { return emptyList() }
+        val buit = seq.substringBeforeLast(";c")          // sense la crida de la cançó: ha d'estar en silenci
+        run { val s = SnesSpc(); if (!SeqSnes.executa(SeqSnes.llegeix(buit), s, rom, 0)) return emptyList(); if (energia(s, 16000) > llindar) return emptyList() }
         val trobats = ArrayList<Int>(); val vistos = HashSet<List<Long>>()
         for (v in valors) {
-            val (s, c) = prepara() ?: continue
-            if (!cridaRutina(c, s, rutina, v)) continue
+            val s = SnesSpc(); if (!SeqSnes.executa(sq, s, rom, v)) continue
             val e1 = energia(s, 16000); val e2 = energia(s, 16000)
             if (e1 <= llindar || e2 <= llindar) continue
             if (rapid) { if (vistos.add(listOf(e1, e2))) trobats.add(v); continue }
@@ -222,13 +256,14 @@ object AnalitzadorSnes {
         cpu.alRtl = { pilaJsl.removeLastOrNull() }
         // Rutines de so (2026-12-01): a cada escriptura als ports, la crida JSL més interna activa (per la pila: les de SP més baix que l'actual ja han tornat); en ordre,
         // cada rutina amb l'A (byte baix) de la primera crida. Per al sondeig sense blocs.
-        val actives = ArrayList<IntArray>(); val rutinesSo = LinkedHashMap<Int, Int>()
+        // (A sencer i mida dels registres: «a» = A de 16 bits, «x» = X/Y de 16 bits, com a `SeqSnes`)
+        val actives = ArrayList<IntArray>(); val rutinesSo = LinkedHashMap<Int, IntArray>()
         val jslAbans = cpu.alJsl
-        cpu.alJsl = { t, av -> jslAbans?.invoke(t, av); val sp = cpu.sp; actives.removeAll { it[0] <= sp }; actives.add(intArrayOf(sp, t, av and 255)) }
+        cpu.alJsl = { t, av -> jslAbans?.invoke(t, av); val sp = cpu.sp; actives.removeAll { it[0] <= sp }; actives.add(intArrayOf(sp, t, cpu.a and 0xFFFF, (if (cpu.fm) 0 else 1) or (if (cpu.fx) 0 else 2))) }
         bus.alPort = { p, _ ->
             if (rutina < 0 && fase >= 1 && p == 0 && pilaJsl.isNotEmpty()) rutina = pilaJsl.last()
             val sp = cpu.sp; actives.removeAll { it[0] < sp }
-            actives.minByOrNull { it[0] }?.let { k -> if (rutinesSo.size < 12 && k[1] !in rutinesSo) rutinesSo[k[1]] = k[2] }
+            actives.minByOrNull { it[0] }?.let { k -> if (rutinesSo.size < 12 && k[1] !in rutinesSo) rutinesSo[k[1]] = intArrayOf(k[2], k[3]) }
         }
         try {
             cpu.reset()
@@ -244,9 +279,13 @@ object AnalitzadorSnes {
                 // CPU i SPC700 intercalats instrucció a instrucció (unes 0,4 de l'SPC700 per cada una de la CPU, la proporció de velocitats de la consola): hi ha jocs que
                 // esperen una resposta que l'SPC700 només deixa als ports uns quants cicles (el SMT2: el ressò de l'ordre d'execució de la ROM d'arrencada, que el seu
                 // carregador esborra just en començar). Amb l'SPC700 a blocs de mostres la resposta desapareix abans que la CPU la llegeixi.
-                var n = 0
+                var n = 0; var irqs = bus.posicionsIrq(); var ki = 0
                 while (n < 14000) {
                     if (n >= 3000) bus.vblank = false
+                    if (bus.irqCanvi) { bus.irqCanvi = false; irqs = bus.posicionsIrq(); ki = 0; while (ki < irqs.size && irqs[ki] < n) ki++ }
+                    while (ki < irqs.size && irqs[ki] <= n) { bus.irqFlag = true; ki++ }
+                    if (bus.irqFlag) cpu.irq()
+                    bus.posFot = n
                     cpu.pas(); n++
                     acc += 0.4
                     while (acc >= 1.0) {
@@ -306,19 +345,22 @@ object AnalitzadorSnes {
             codis = probaCrida(rom, blocsIpl, exec, rutina, ini); perRutina = codis.isNotEmpty()
         }
         if (codis.isEmpty() && execDrv >= 0 && proba && totsRom) codis = proba(blocsDrv, execDrv)
-        // Sense blocs: rutina d'inici (cap, o una de les anteriors a la de cançó) i rutina de cançó, una prova curta (1-24) per parella i la sencera amb la millor
-        var senseBlocs: IntArray? = null
+        // Sense blocs: rutina d'inici (cap, o una de les anteriors a la de cançó) i rutina de cançó, cridades amb la mida de registres del joc (seqüència); una prova curta
+        // (1-24) per parella i la sencera amb la millor
+        var seqTrobada: String? = null
         if (codis.isEmpty() && proba && rutinesSo.isNotEmpty()) {
+            fun fl(f: Int) = (if (f and 1 != 0) "a" else "") + (if (f and 2 != 0) "x" else "")
             val rs = rutinesSo.keys.toList(); var millor = 0; val sbp = StringBuilder()
             for ((j, r) in rs.withIndex()) for (i in -1 until j) {
-                val ini = if (i < 0) -1 else rs[i]; val aIni = if (i < 0) 0 else rutinesSo[ini]!!
-                val n = probaSenseBlocs(rom, ini, aIni, r, 1..24, rapid = true).size
-                if (n > 0) sbp.append("  inici %s, cançó \$%06X: %d\n".format(if (ini < 0) "cap" else "\$%06X (A=%02X)".format(ini, aIni), r, n))
-                if (n > millor) { millor = n; senseBlocs = intArrayOf(ini, aIni, r) }
+                val ini = if (i < 0) "" else rs[i].let { k -> val v = rutinesSo[k]!!; "c%X/%s=%X;w16020;".format(k, fl(v[1]), if (v[1] and 1 != 0) v[0] else v[0] and 255) }
+                val sq = "i;" + ini + "c%X/%sv".format(r, fl(rutinesSo[r]!![1]))
+                val n = probaSeq(rom, sq, 1..24, rapid = true).size
+                if (n > 0) sbp.append("  %s: %d\n".format(sq, n))
+                if (n > millor) { millor = n; seqTrobada = sq }
             }
-            if (sbp.isNotEmpty()) sb.append("Sondeig sense blocs (sons diferents amb A = 1-24):\n").append(sbp)
-            senseBlocs?.let { (ini, aIni, r) -> codis = probaSenseBlocs(rom, ini, aIni, r, 0..255) }
-            if (codis.isEmpty()) senseBlocs = null
+            if (sbp.isNotEmpty()) sb.append("Sondeig sense blocs (seqüència: sons diferents amb el codi 1-24):\n").append(sbp)
+            seqTrobada?.let { codis = probaSeq(rom, it, 0..255) }
+            if (codis.isEmpty()) seqTrobada = null
         }
         if (exec >= 0) {
             val ords = bus.xocs.subList(inici, bus.xocs.size)
@@ -326,9 +368,8 @@ object AnalitzadorSnes {
             for (s in ords.take(40)) sb.append("  frame %4d: %02X %02X %02X %02X\n".format(s[0], s[1], s[2], s[3], s[4]))
             if (!totsRom) sb.append("No es pot fer driver: alguna part del programa de so no és a la ROM tal qual\n")
             sb.append("Cançons (codis al port 0 que continuen sonant al cap de 5 s; sondeig en fred): %d%s\n".format(codis.size, if (codis.isEmpty()) "" else " (" + codis.take(40).joinToString(" ") { "%02X".format(it) } + (if (codis.size > 40) " …" else "") + ")"))
-            if (senseBlocs != null) { val (ini, aIni, r) = senseBlocs!!
-                sb.append("AUTO_SNES crc=%08X blocs=- exec=0 port=0 crida=%X%s codis=%s\n".format(crc, r, if (ini >= 0) " inicrida=%X ini=%X".format(ini, aIni) else "", codis.joinToString(",") { "%X".format(it) }))
-            } else if (codis.isNotEmpty() && perRutina) sb.append("AUTO_SNES crc=%08X blocs=%s exec=%X port=0 crida=%X ini=%s codis=%s\n".format(crc, blocsIpl.indices.joinToString(";") { "%X:%X:%X".format(posIpl[it], blocsIpl[it].first, blocsIpl[it].second.size) }, exec, rutina, ini.joinToString(",") { "%X".format(it) }, codis.joinToString(",") { "%X".format(it) }))
+            if (seqTrobada != null) sb.append("AUTO_SNES crc=%08X blocs=- exec=0 port=0 seq=%s codis=%s\n".format(crc, seqTrobada, codis.joinToString(",") { "%X".format(it) }))
+            else if (codis.isNotEmpty() && perRutina) sb.append("AUTO_SNES crc=%08X blocs=%s exec=%X port=0 crida=%X ini=%s codis=%s\n".format(crc, blocsIpl.indices.joinToString(";") { "%X:%X:%X".format(posIpl[it], blocsIpl[it].first, blocsIpl[it].second.size) }, exec, rutina, ini.joinToString(",") { "%X".format(it) }, codis.joinToString(",") { "%X".format(it) }))
             else if (codis.isNotEmpty()) sb.append("AUTO_SNES crc=%08X blocs=%s exec=%X port=0 codis=%s\n".format(crc, blocsDrv.indices.joinToString(";") { "%X:%X:%X".format(posicions[it], blocsDrv[it].first, blocsDrv[it].second.size) }, execDrv, codis.joinToString(",") { "%X".format(it) }))
         }
         return sb.toString()
