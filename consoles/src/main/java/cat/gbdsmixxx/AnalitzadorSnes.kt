@@ -180,6 +180,32 @@ object AnalitzadorSnes {
         return trobats.filter { it and 0x80 == 0 || (it and 0x7F) !in trobats }
     }
 
+    /**
+     * Sondeig sense blocs (2026-12-01, com el driver de Final Fight 3): un SPC700 nou arriba sol a la ROM d'arrencada; s'hi crida la rutina d'inici del joc `ini` amb A = `aIni`
+     * (puja el motor), s'espera i es crida la rutina de cançó `rutina` amb cada valor d'A. Igual que fa `DriverSnesAuto` sense blocs. `rapid`: només si sona al primer segon.
+     */
+    fun probaSenseBlocs(rom: RomSnes, ini: Int, aIni: Int, rutina: Int, valors: IntRange, llindar: Long = 100000L, rapid: Boolean = false): List<Int> {
+        fun prepara(): Pair<SnesSpc, Cpu65816>? {
+            val s = SnesSpc(); repeat(100_000) { s.provaPas() }
+            val c = Cpu65816(SnesPrincipal(rom, s))
+            if (ini >= 0 && !cridaRutina(c, s, ini, aIni)) return null
+            energia(s, ESPERA); return s to c
+        }
+        val (b, _) = prepara() ?: return emptyList()
+        if (energia(b, 16000) > llindar) return emptyList()
+        val trobats = ArrayList<Int>(); val vistos = HashSet<List<Long>>()
+        for (v in valors) {
+            val (s, c) = prepara() ?: continue
+            if (!cridaRutina(c, s, rutina, v)) continue
+            val e1 = energia(s, 16000); val e2 = energia(s, 16000)
+            if (e1 <= llindar || e2 <= llindar) continue
+            if (rapid) { if (vistos.add(listOf(e1, e2))) trobats.add(v); continue }
+            val e3 = energia(s, 4 * 32040); val e4 = energia(s, 32040)
+            if (e4 > 2 * llindar && vistos.add(listOf(e1, e2, e3, e4))) trobats.add(v)
+        }
+        return trobats.filter { it and 0x80 == 0 || (it and 0x7F) !in trobats }
+    }
+
     fun analitza(nom: String, bytes: ByteArray, frames: Int = 2400, proba: Boolean = true): String {
         val sb = StringBuilder("== $nom ==\n")
         val rom = RomSnes(bytes)
@@ -194,7 +220,16 @@ object AnalitzadorSnes {
         val pilaJsl = ArrayDeque<Int>(); val codisPer = HashMap<Int, ArrayList<Int>>(); var rutina = -1
         cpu.alJsl = { t, a -> pilaJsl.addLast(t); val l = codisPer.getOrPut(t) { ArrayList() }; if (l.size < 64) l.add(a and 255) }
         cpu.alRtl = { pilaJsl.removeLastOrNull() }
-        bus.alPort = { p, _ -> if (rutina < 0 && fase >= 1 && p == 0 && pilaJsl.isNotEmpty()) rutina = pilaJsl.last() }
+        // Rutines de so (2026-12-01): a cada escriptura als ports, la crida JSL més interna activa (per la pila: les de SP més baix que l'actual ja han tornat); en ordre,
+        // cada rutina amb l'A (byte baix) de la primera crida. Per al sondeig sense blocs.
+        val actives = ArrayList<IntArray>(); val rutinesSo = LinkedHashMap<Int, Int>()
+        val jslAbans = cpu.alJsl
+        cpu.alJsl = { t, av -> jslAbans?.invoke(t, av); val sp = cpu.sp; actives.removeAll { it[0] <= sp }; actives.add(intArrayOf(sp, t, av and 255)) }
+        bus.alPort = { p, _ ->
+            if (rutina < 0 && fase >= 1 && p == 0 && pilaJsl.isNotEmpty()) rutina = pilaJsl.last()
+            val sp = cpu.sp; actives.removeAll { it[0] < sp }
+            actives.minByOrNull { it[0] }?.let { k -> if (rutinesSo.size < 12 && k[1] !in rutinesSo) rutinesSo[k[1]] = k[2] }
+        }
         try {
             cpu.reset()
             var acc = 0.0
@@ -271,13 +306,29 @@ object AnalitzadorSnes {
             codis = probaCrida(rom, blocsIpl, exec, rutina, ini); perRutina = codis.isNotEmpty()
         }
         if (codis.isEmpty() && execDrv >= 0 && proba && totsRom) codis = proba(blocsDrv, execDrv)
+        // Sense blocs: rutina d'inici (cap, o una de les anteriors a la de cançó) i rutina de cançó, una prova curta (1-24) per parella i la sencera amb la millor
+        var senseBlocs: IntArray? = null
+        if (codis.isEmpty() && proba && rutinesSo.isNotEmpty()) {
+            val rs = rutinesSo.keys.toList(); var millor = 0; val sbp = StringBuilder()
+            for ((j, r) in rs.withIndex()) for (i in -1 until j) {
+                val ini = if (i < 0) -1 else rs[i]; val aIni = if (i < 0) 0 else rutinesSo[ini]!!
+                val n = probaSenseBlocs(rom, ini, aIni, r, 1..24, rapid = true).size
+                if (n > 0) sbp.append("  inici %s, cançó \$%06X: %d\n".format(if (ini < 0) "cap" else "\$%06X (A=%02X)".format(ini, aIni), r, n))
+                if (n > millor) { millor = n; senseBlocs = intArrayOf(ini, aIni, r) }
+            }
+            if (sbp.isNotEmpty()) sb.append("Sondeig sense blocs (sons diferents amb A = 1-24):\n").append(sbp)
+            senseBlocs?.let { (ini, aIni, r) -> codis = probaSenseBlocs(rom, ini, aIni, r, 0..255) }
+            if (codis.isEmpty()) senseBlocs = null
+        }
         if (exec >= 0) {
             val ords = bus.xocs.subList(inici, bus.xocs.size)
             sb.append("Ordres als ports després d'arrencar el motor: ${ords.size}. Les primeres:\n")
             for (s in ords.take(40)) sb.append("  frame %4d: %02X %02X %02X %02X\n".format(s[0], s[1], s[2], s[3], s[4]))
             if (!totsRom) sb.append("No es pot fer driver: alguna part del programa de so no és a la ROM tal qual\n")
             sb.append("Cançons (codis al port 0 que continuen sonant al cap de 5 s; sondeig en fred): %d%s\n".format(codis.size, if (codis.isEmpty()) "" else " (" + codis.take(40).joinToString(" ") { "%02X".format(it) } + (if (codis.size > 40) " …" else "") + ")"))
-            if (codis.isNotEmpty() && perRutina) sb.append("AUTO_SNES crc=%08X blocs=%s exec=%X port=0 crida=%X ini=%s codis=%s\n".format(crc, blocsIpl.indices.joinToString(";") { "%X:%X:%X".format(posIpl[it], blocsIpl[it].first, blocsIpl[it].second.size) }, exec, rutina, ini.joinToString(",") { "%X".format(it) }, codis.joinToString(",") { "%X".format(it) }))
+            if (senseBlocs != null) { val (ini, aIni, r) = senseBlocs!!
+                sb.append("AUTO_SNES crc=%08X blocs=- exec=0 port=0 crida=%X%s codis=%s\n".format(crc, r, if (ini >= 0) " inicrida=%X ini=%X".format(ini, aIni) else "", codis.joinToString(",") { "%X".format(it) }))
+            } else if (codis.isNotEmpty() && perRutina) sb.append("AUTO_SNES crc=%08X blocs=%s exec=%X port=0 crida=%X ini=%s codis=%s\n".format(crc, blocsIpl.indices.joinToString(";") { "%X:%X:%X".format(posIpl[it], blocsIpl[it].first, blocsIpl[it].second.size) }, exec, rutina, ini.joinToString(",") { "%X".format(it) }, codis.joinToString(",") { "%X".format(it) }))
             else if (codis.isNotEmpty()) sb.append("AUTO_SNES crc=%08X blocs=%s exec=%X port=0 codis=%s\n".format(crc, blocsDrv.indices.joinToString(";") { "%X:%X:%X".format(posicions[it], blocsDrv[it].first, blocsDrv[it].second.size) }, execDrv, codis.joinToString(",") { "%X".format(it) }))
         }
         return sb.toString()
