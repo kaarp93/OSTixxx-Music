@@ -5,7 +5,7 @@ package cat.gbdsmixxx
  * puja el motor amb una rutina del joc, el posa en mode de càrrega pel port 0, posa l'adreça de la cançó (a la ROM) a la RAM, la puja amb una altra rutina i la fa sonar.
  * Tot ho fa el codi del joc sobre les dades de la ROM; el driver només en diu l'ordre. Es desa com a triplets (op, p1, p2):
  *  - `i` (IPL, 0): l'SPC700 nou arriba a la seva ROM d'arrencada;
- *  - `c<adr>[/axv][=<A>]` (CRIDA, 1): JSL a la rutina; `a` = A de 16 bits, `x` = X/Y de 16 bits, `v` = A = codi de la cançó, `h` = A = segon byte del codi (codi = grup × 256 + cançó), `=<A>` = A fix (hex);
+ *  - `c<adr>[/axvj][=<A>]` (CRIDA, 1): JSL a la rutina (`j`: JSR, una subrutina que torna amb RTS dins del seu banc); `a` = A de 16 bits, `x` = X/Y de 16 bits, `v` = A = codi de la cançó, `h` = A = segon byte del codi (codi = grup × 256 + cançó), `=<A>` = A fix (hex);
  *  - `p<port><valor>` (PORT, 2): un valor (2 xifres hex) a un port (1 xifra);
  *  - `w<mostres>` (ESPERA, 3): l'SPC700 sol, en decimal;
  *  - `r<adr>` (RAM, 4): el codi de la cançó (24 bits, little endian) a la WRAM del banc $7E;
@@ -16,13 +16,14 @@ package cat.gbdsmixxx
  *    protocol de la ROM d'arrencada (CC, comptador, mida 0 = adreça on continua); és el carregador del mateix motor (Super Street Fighter II, C0:0A9B);
  *  - `k<pos>,<destí>,<mida>` (COPIA, 15): copia `mida` bytes de la ROM (posició al fitxer, sense capçalera) a la RAM de l'SPC700 (mostres que el joc puja amb el seu codi);
  *  - `e<adr>` (ARRENCA, 12): arrenca el programa de so a l'adreça (`SnesSpc.arrenca`) i deixa que s'iniciï;
+ *  - `D<banc>` (DBR, 16): banc de dades (hex) de la crida següent;
  *  - `x<X>:<Y>` (REGS, 9): X i Y (hex) de la crida següent;
  *  - `n<adr>` (NUM, 8): el byte baix del codi a la WRAM del banc $7E (el joc hi deixa el número de cançó);
  *  - `v<valor>` (VOL, 7): volum fix (hex, 1-7F) de totes les veus al DSP (el motor el calcula d'un estat del joc que el driver no té; Tales of Phantasia);
  *  - `s<adr>=<valor>` (SPC, 6): un byte fix (hex) a la RAM de l'SPC700 (estat del motor que el joc hi deixa, p. ex. el volum, fix per a cada joc).
  */
 object SeqSnes {
-    const val IPL = 0; const val CRIDA = 1; const val PORT = 2; const val ESPERA = 3; const val RAM = 4; const val BYTE = 5; const val SPC = 6; const val VOL = 7; const val NUM = 8; const val REGS = 9; const val REC = 10; const val REC_V = 11; const val ARRENCA = 12; const val PUJA = 13; const val PUJA_V = 14; const val COPIA = 15
+    const val IPL = 0; const val CRIDA = 1; const val PORT = 2; const val ESPERA = 3; const val RAM = 4; const val BYTE = 5; const val SPC = 6; const val VOL = 7; const val NUM = 8; const val REGS = 9; const val REC = 10; const val REC_V = 11; const val ARRENCA = 12; const val PUJA = 13; const val PUJA_V = 14; const val COPIA = 15; const val DBR = 16
 
     /** Text (`i;c82908E/x;w8000;p0F0`) -> triplets. Llença si no s'entén. */
     fun llegeix(t: String): IntArray {
@@ -32,7 +33,7 @@ object SeqSnes {
                 'i' -> o.addAll(listOf(IPL, 0, 0))
                 'c' -> { val q = p.substring(1).substringBefore('='); val adr = q.substringBefore('/').toInt(16); val f = q.substringAfter('/', "")
                     val fix = p.substringAfter('=', "").takeIf { it.isNotEmpty() }?.toInt(16)
-                    o.addAll(listOf(CRIDA, adr, (if ('a' in f) 1 else 0) or (if ('x' in f) 2 else 0) or (if ('v' in f) 4 else 0) or (if ('h' in f) 16 else 0) or (if (fix != null) 8 or ((fix and 0xFFFF) shl 8) else 0))) }
+                    o.addAll(listOf(CRIDA, adr, (if ('a' in f) 1 else 0) or (if ('x' in f) 2 else 0) or (if ('v' in f) 4 else 0) or (if ('h' in f) 16 else 0) or (if ('j' in f) 32 else 0) or (if (fix != null) 8 or ((fix and 0xFFFF) shl 8) else 0))) }
                 'p' -> o.addAll(listOf(PORT, p.substring(1, 2).toInt(16), p.substring(2).toInt(16)))
                 'w' -> o.addAll(listOf(ESPERA, p.substring(1).toInt(), 0))
                 'r' -> o.addAll(listOf(RAM, p.substring(1).toInt(16), 0))
@@ -40,6 +41,7 @@ object SeqSnes {
                     if (q.size > 2) o.addAll(listOf(REC, t, b, REC, q[2].toInt(16), 0)) else o.addAll(listOf(REC_V, t, b)) }
                 'u' -> { val q = p.substring(1).split(","); val t = q[0].toInt(16); val b = q[1].toInt(16); val c = q[2].toInt(16)
                     if (q.size > 3) o.addAll(listOf(PUJA, t, b, PUJA, c, q[3].toInt(16))) else o.addAll(listOf(PUJA_V, t, b, PUJA_V, c, 0)) }
+                'D' -> o.addAll(listOf(DBR, p.substring(1).toInt(16), 0))
                 'k' -> { val q = p.substring(1).split(","); o.addAll(listOf(COPIA, q[0].toInt(16), q[1].toInt(16), COPIA, q[2].toInt(16), 0)) }
                 'e' -> o.addAll(listOf(ARRENCA, p.substring(1).toInt(16), 0))
                 'x' -> o.addAll(listOf(REGS, p.substring(1).substringBefore(':').toInt(16), p.substringAfter(':', "0").toInt(16)))
@@ -102,14 +104,15 @@ object SeqSnes {
     fun executa(seq: IntArray, spc: SnesSpc, rom: RomSnes, codi: Int): Boolean {
         val bus = SnesPrincipal(rom, spc); val cpu = Cpu65816(bus); val buf = ShortArray(2048)
         alBus?.invoke(bus)
-        var k = 0; var xs = 0; var ys = 0
+        var k = 0; var xs = 0; var ys = 0; var db = 0
         while (k + 2 < seq.size) {
             val op = seq[k]; val p1 = seq[k + 1]; val p2 = seq[k + 2]; k += 3
             when (op) {
                 IPL -> repeat(100_000) { spc.provaPas() }
                 CRIDA -> {
                     val av = if (p2 and 4 != 0) codi else if (p2 and 16 != 0) (codi shr 8) and 255 else if (p2 and 8 != 0) (p2 shr 8) and 0xFFFF else 0
-                    cpu.crida(p1, av); cpu.a = av and (if (p2 and 1 != 0) 0xFFFF else 0xFF); cpu.x = xs; cpu.y = ys; xs = 0; ys = 0
+                    if (p2 and 32 != 0) cpu.cridaCurta(p1, av) else cpu.crida(p1, av)
+                    cpu.a = av and (if (p2 and 1 != 0) 0xFFFF else 0xFF); cpu.x = xs; cpu.y = ys; cpu.dbr = db; xs = 0; ys = 0; db = 0
                     if (p2 and 1 != 0) cpu.fm = false; if (p2 and 2 != 0) cpu.fx = false
                     if (cpu.fx) { cpu.x = cpu.x and 255; cpu.y = cpu.y and 255 }
                     var n = 0; var acc = 0.0
@@ -122,6 +125,7 @@ object SeqSnes {
                 SPC -> spc.ram[p1 and 0xFFFF] = p2.toByte()
                 VOL -> spc.volFix = p1 and 0x7F
                 REGS -> { xs = p1 and 0xFFFF; ys = p2 and 0xFFFF }
+                DBR -> db = p1 and 255
                 REC -> { val n = seq.getOrElse(k + 1) { 0 }; k += 3; carregaRecurs(rom, spc, p1, p2, n) }
                 REC_V -> carregaRecurs(rom, spc, p1, p2, codi)
                 COPIA -> { val n = seq.getOrElse(k + 1) { 0 }; k += 3; for (j in 0 until n) if (p1 + j < rom.d.size) spc.ram[(p2 + j) and 0xFFFF] = rom.d[p1 + j] }

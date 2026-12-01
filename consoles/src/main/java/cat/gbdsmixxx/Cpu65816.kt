@@ -46,10 +46,13 @@ class Cpu65816(private val b: Bus65816) {
     @JvmField var alRtl: (() -> Unit)? = null
     /** Crida una rutina del joc (com un JSL) amb A = `aVal`, en mode natiu i registres de 8 bits; `tornat` es posa a cert quan fa l'RTL de tornada. */
     fun crida(adr: Int, aVal: Int) {
-        e = false; fm = true; fx = true; fi = true; fd = false; dp = 0; dbr = 0; sp = 0x1FF0; parada = false; espera = false
+        e = false; fm = true; fx = true; fi = true; fd = false; dp = 0; dbr = 0; sp = 0x1FF0; parada = false; espera = false; curta = false
         push(0x7F); push16(0xFFFF); a = aVal and 0xFF; x = 0; y = 0; pbr = (adr shr 16) and 255; pc = adr and 0xFFFF
     }
-    val tornat: Boolean get() = pbr == 0x7F && pc == 0
+    val tornat: Boolean get() = (pbr == 0x7F && pc == 0) || (curta && pc == 0xFFFF && sp == 0x1FF0)
+    private var curta = false
+    /** Com `crida`, però per a una subrutina de JSR (torna amb RTS dins del seu banc): `tornat` quan torna a $FFFF del banc amb la pila al fons. */
+    fun cridaCurta(adr: Int, aVal: Int) { crida(adr, aVal); sp = 0x1FF0; push16(0xFFFE); curta = true }
 
     /** Interrupció NMI (la CPU la crida al començament del vblank si el joc l'ha activada). */
     fun nmi() {
