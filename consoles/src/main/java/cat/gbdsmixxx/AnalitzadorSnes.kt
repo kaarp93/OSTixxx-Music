@@ -98,7 +98,10 @@ class SnesPrincipal(private val rom: RomSnes, private val spc: SnesSpc) : Bus658
      * els ajustos (Tales of Phantasia, el volum) i els tornen a llegir. Comença buida (com un cartutx sense partides) i no es desa enlloc.
      */
     private val sram = ByteArray(0x20000)
+    // només si el cartutx en té: els jocs de Capcom (Final Fight 3) comproven que no n'hi hagi (protecció contra còpies) i, si n'hi troben, no arrenquen
+    private val midaSram = rom.sramBytes
     private fun posSram(bk: Int, o: Int): Int {
+        if (midaSram == 0) return -1
         val b = bk and 0x7F
         return if (rom.hiRom) { if (b in 0x20..0x3F && o in 0x6000..0x7FFF) ((b and 0x0F) shl 13) or (o - 0x6000) else -1 }
         else { if (b in 0x70..0x7D && o < 0x8000) (((b - 0x70) shl 15) or o) and 0x1FFFF else -1 }

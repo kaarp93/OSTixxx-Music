@@ -14,6 +14,8 @@ class RomSnes(bytes: ByteArray) {
      */
     val exHi: Boolean = d.size > 0x400000 && capcaleraOk(0x40FFC0)
     val hiRom: Boolean = exHi || (!capcaleraOk(0x7FC0) && capcaleraOk(0xFFC0))
+    /** Mida de la SRAM del cartutx segons la capçalera ($FFD8: 0 = no en té, n = 1 KB << n); fullsnes «Cartridge Header». */
+    val sramBytes: Int get() { val o = (if (exHi) 0x40FFC0 else if (hiRom) 0xFFC0 else 0x7FC0) + 0x18; val n = if (o < d.size) d[o].toInt() and 255 else 0; return if (n == 0 || n > 8) 0 else 1024 shl n }
     /** Títol de la capçalera interna (21 caràcters). */
     val titol: String get() = String(d, if (exHi) 0x40FFC0 else if (hiRom) 0xFFC0 else 0x7FC0, 21, Charsets.ISO_8859_1).trimEnd()
     /** Posició dins el fitxer d'una adreça SNES (`banc`:`adr`), o -1 si no hi cau. */
