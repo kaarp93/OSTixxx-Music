@@ -448,6 +448,9 @@ class SnesSpc {
     private fun writeRam(ad: Int, d: Int) { if (ramWritable && !ramDisable) { ram[ad] = d.toByte(); alEscriure?.invoke(ad, d) } }
     /** Per a l'analitzador de SNES: rep cada escriptura a la RAM de l'SPC700 (adreça, valor). Null = res (el cas normal). */
     @JvmField var alEscriure: ((Int, Int) -> Unit)? = null
+    /** Per a l'analitzador: cada escriptura del programa de so al DSP (registre, valor) i cada lectura d'un port de la CPU (port, valor). */
+    @JvmField var alDsp: ((Int, Int) -> Unit)? = null
+    @JvmField var alLlegeixPort: ((Int, Int) -> Unit)? = null
     /** Per a l'analitzador de SNES: adreça de la instrucció següent de l'SPC700. */
     val pcAra: Int get() = pc
 
@@ -478,7 +481,7 @@ class SnesSpc {
     private fun readIO(ad: Int): Int = when (ad) {
         0xf2 -> dspAddress
         0xf3 -> dsp.read(dspAddress)
-        0xf4, 0xf5, 0xf6, 0xf7 -> portIn[ad - 0xf4]
+        0xf4, 0xf5, 0xf6, 0xf7 -> { val v = portIn[ad - 0xf4]; alLlegeixPort?.invoke(ad - 0xf4, v); v }
         0xf8 -> aux4
         0xf9 -> aux5
         0xfd -> { val d = t0.stage3; t0.stage3 = 0; d }
@@ -504,7 +507,7 @@ class SnesSpc {
                 alliberaPendents()
             }
             0xf2 -> dspAddress = d
-            0xf3 -> if (dspAddress and 0x80 == 0) dsp.write(dspAddress, d)
+            0xf3 -> if (dspAddress and 0x80 == 0) { dsp.write(dspAddress, d); alDsp?.invoke(dspAddress, d) }
             0xf4, 0xf5, 0xf6, 0xf7 -> portOut[ad - 0xf4] = d
             0xf8 -> aux4 = d
             0xf9 -> aux5 = d
