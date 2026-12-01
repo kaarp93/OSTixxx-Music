@@ -65,8 +65,8 @@ class DefNesAuto(override val crc: Long, override val titol: String, val f: RutD
  * Amb `crida` (adreça de 24 bits d'una rutina de so del joc), el codi es passa a aquesta rutina amb la CPU 65816, després de cridar-la amb els codis `ini`. */
 class DefSnesAuto(override val crc: Long, override val titol: String, val blocs: IntArray, val exec: Int, val port: Int, val codis: IntArray, override val noms: List<String>,
                   override val origen: TipusDriver = TipusDriver.AUTO, val crida: Int = -1, val ini: IntArray = IntArray(0),
-                  /** Mode «arrenca» (2026-12-01): >= 0 = s'executa el joc fins a la crida número `arrenca` (0 = la primera) a `crida`, s'hi posa el codi al byte baix d'A i, quan torna, només sona l'SPC700. */
-                  val arrenca: Int = -1) : DefDriver() {
+                  /** Rutina de so per als codis d'inici (`ini`), si no és `crida` (2026-12-01, Final Fight 3: CC0003 puja el motor i CC0009 carrega la cançó). -1 = `crida`. */
+                  val iniCrida: Int = -1) : DefDriver() {
     override val format get() = FORMAT_SNES
     override val cgb get() = false
 }
@@ -156,10 +156,10 @@ object DriversDef {
                     val c = camps(l); val crc = c["crc"]!!.toLong(16)
                     val bl = c["blocs"]!!.split(";").filter { it.isNotEmpty() && it != "-" }.flatMap { q -> q.split(":").map { hex(it) } }.toIntArray()
                     val cs = c["codis"]!!.split(",").filter { it.isNotEmpty() }.map { hex(it) }
-                    val arr = c["arrenca"]?.toInt() ?: -1
-                    if ((bl.isEmpty() && arr < 0) || cs.isEmpty()) { errors?.add("$fitxer: AUTO_SNES sense blocs o sense cançons"); continue }
+                    val ic = c["inicrida"]?.let { hex(it) } ?: -1
+                    if ((bl.isEmpty() && c["crida"] == null) || cs.isEmpty()) { errors?.add("$fitxer: AUTO_SNES sense blocs o sense cançons"); continue }
                     out.add(DefSnesAuto(crc, titol(fitxer), bl, hex(c["exec"]!!), hex(c["port"] ?: "0"), cs.toIntArray(), cs.map { "So $%02X".format(it) }, origen,
-                        c["crida"]?.let { hex(it) } ?: -1, c["ini"]?.split(",")?.filter { it.isNotEmpty() }?.map { hex(it) }?.toIntArray() ?: IntArray(0), arr))
+                        c["crida"]?.let { hex(it) } ?: -1, c["ini"]?.split(",")?.filter { it.isNotEmpty() }?.map { hex(it) }?.toIntArray() ?: IntArray(0), ic))
                 } else if (l.startsWith("AUTO_NES ")) {
                     val c = camps(l); val crc = c["crc"]!!.toLong(16); val cs = sos(l.substringAfter("codis=")); if (cs.size < 2) { errors?.add("$fitxer: AUTO_NES amb menys de 2 sons"); continue }
                     val ram = c["ram"] ?: "-"; val rp = ram.split("+")

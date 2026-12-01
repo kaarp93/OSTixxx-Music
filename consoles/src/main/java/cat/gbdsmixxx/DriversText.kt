@@ -10,6 +10,6 @@ object DriversText {
         is DefGbPoke -> DriverGbPoke(nom, d.titol, d.crc, d.mbc5, d.f.aGb(), d.base, d.songs, d.noms, d.start?.aGb())
         is DefGbAuto -> DriverGbAuto(nom, d.titol, d.crc, d.mbc5, d.f.aGb(), d.ini?.aGb(), d.p?.aGb(), d.reg, d.ram, d.codis, d.noms)
         is DefNesAuto -> DriverNesAuto(nom, d.titol, d.crc, d.f.aNes(), d.ini?.aNes(), d.p?.aNes(), d.codis, d.noms, d.ram, d.extra)
-        is DefSnesAuto -> DriverSnesAuto(nom, d.titol, d.crc, d.blocs, d.exec, d.port, d.codis, d.noms, d.crida, d.ini, d.arrenca)
+        is DefSnesAuto -> DriverSnesAuto(nom, d.titol, d.crc, d.blocs, d.exec, d.port, d.codis, d.noms, d.crida, d.ini, d.iniCrida)
     }
 }
