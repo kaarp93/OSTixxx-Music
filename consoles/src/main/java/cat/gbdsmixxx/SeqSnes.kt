@@ -14,6 +14,7 @@ package cat.gbdsmixxx
  *    `base` (adreces SNES); al recurs, blocs «mida (2), destí (2), dades» fins a mida 0 (Super Street Fighter II: taula i base $D58000). Les dades són a la ROM tal qual;
  *  - `u<taula>,<base>,<ordre>[,<n>]` (PUJA, 13, 14): el mateix recurs, però pujat pels ports com ho fa el joc: l'ordre (p. ex. F9/FA) al port 0, esperar BB AA i el
  *    protocol de la ROM d'arrencada (CC, comptador, mida 0 = adreça on continua); és el carregador del mateix motor (Super Street Fighter II, C0:0A9B);
+ *  - `k<pos>,<destí>,<mida>` (COPIA, 15): copia `mida` bytes de la ROM (posició al fitxer, sense capçalera) a la RAM de l'SPC700 (mostres que el joc puja amb el seu codi);
  *  - `e<adr>` (ARRENCA, 12): arrenca el programa de so a l'adreça (`SnesSpc.arrenca`) i deixa que s'iniciï;
  *  - `x<X>:<Y>` (REGS, 9): X i Y (hex) de la crida següent;
  *  - `n<adr>` (NUM, 8): el byte baix del codi a la WRAM del banc $7E (el joc hi deixa el número de cançó);
@@ -21,7 +22,7 @@ package cat.gbdsmixxx
  *  - `s<adr>=<valor>` (SPC, 6): un byte fix (hex) a la RAM de l'SPC700 (estat del motor que el joc hi deixa, p. ex. el volum, fix per a cada joc).
  */
 object SeqSnes {
-    const val IPL = 0; const val CRIDA = 1; const val PORT = 2; const val ESPERA = 3; const val RAM = 4; const val BYTE = 5; const val SPC = 6; const val VOL = 7; const val NUM = 8; const val REGS = 9; const val REC = 10; const val REC_V = 11; const val ARRENCA = 12; const val PUJA = 13; const val PUJA_V = 14
+    const val IPL = 0; const val CRIDA = 1; const val PORT = 2; const val ESPERA = 3; const val RAM = 4; const val BYTE = 5; const val SPC = 6; const val VOL = 7; const val NUM = 8; const val REGS = 9; const val REC = 10; const val REC_V = 11; const val ARRENCA = 12; const val PUJA = 13; const val PUJA_V = 14; const val COPIA = 15
 
     /** Text (`i;c82908E/x;w8000;p0F0`) -> triplets. Llença si no s'entén. */
     fun llegeix(t: String): IntArray {
@@ -39,6 +40,7 @@ object SeqSnes {
                     if (q.size > 2) o.addAll(listOf(REC, t, b, REC, q[2].toInt(16), 0)) else o.addAll(listOf(REC_V, t, b)) }
                 'u' -> { val q = p.substring(1).split(","); val t = q[0].toInt(16); val b = q[1].toInt(16); val c = q[2].toInt(16)
                     if (q.size > 3) o.addAll(listOf(PUJA, t, b, PUJA, c, q[3].toInt(16))) else o.addAll(listOf(PUJA_V, t, b, PUJA_V, c, 0)) }
+                'k' -> { val q = p.substring(1).split(","); o.addAll(listOf(COPIA, q[0].toInt(16), q[1].toInt(16), COPIA, q[2].toInt(16), 0)) }
                 'e' -> o.addAll(listOf(ARRENCA, p.substring(1).toInt(16), 0))
                 'x' -> o.addAll(listOf(REGS, p.substring(1).substringBefore(':').toInt(16), p.substringAfter(':', "0").toInt(16)))
                 'n' -> o.addAll(listOf(NUM, p.substring(1).toInt(16), 0))
@@ -122,6 +124,7 @@ object SeqSnes {
                 REGS -> { xs = p1 and 0xFFFF; ys = p2 and 0xFFFF }
                 REC -> { val n = seq.getOrElse(k + 1) { 0 }; k += 3; carregaRecurs(rom, spc, p1, p2, n) }
                 REC_V -> carregaRecurs(rom, spc, p1, p2, codi)
+                COPIA -> { val n = seq.getOrElse(k + 1) { 0 }; k += 3; for (j in 0 until n) if (p1 + j < rom.d.size) spc.ram[(p2 + j) and 0xFFFF] = rom.d[p1 + j] }
                 PUJA, PUJA_V -> { val c = seq.getOrElse(k + 1) { 0 }; val n = if (op == PUJA) seq.getOrElse(k + 2) { 0 } else codi; k += 3
                     if (!pujaPerPorts(rom, spc, p1, p2, n, c)) return false }
                 ARRENCA -> { spc.arrenca(p1 and 0xFFFF); spc.executa(buf, 1024); var f = 0; while (f < 24000) { spc.executa(buf, 1000); f += 1000 } }
