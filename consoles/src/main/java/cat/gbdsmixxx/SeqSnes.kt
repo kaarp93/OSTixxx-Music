@@ -10,11 +10,13 @@ package cat.gbdsmixxx
  *  - `w<mostres>` (ESPERA, 3): l'SPC700 sol, en decimal;
  *  - `r<adr>` (RAM, 4): el codi de la cançó (24 bits, little endian) a la WRAM del banc $7E;
  *  - `m<adr>=<valor>` (BYTE, 5): un byte fix (hex) a la WRAM del banc $7E (paràmetres que el joc hi deixa, p. ex. Mystic Quest a $0600-$0603);
+ *  - `x<X>:<Y>` (REGS, 9): X i Y (hex) de la crida següent;
+ *  - `n<adr>` (NUM, 8): el byte baix del codi a la WRAM del banc $7E (el joc hi deixa el número de cançó);
  *  - `v<valor>` (VOL, 7): volum fix (hex, 1-7F) de totes les veus al DSP (el motor el calcula d'un estat del joc que el driver no té; Tales of Phantasia);
  *  - `s<adr>=<valor>` (SPC, 6): un byte fix (hex) a la RAM de l'SPC700 (estat del motor que el joc hi deixa, p. ex. el volum, fix per a cada joc).
  */
 object SeqSnes {
-    const val IPL = 0; const val CRIDA = 1; const val PORT = 2; const val ESPERA = 3; const val RAM = 4; const val BYTE = 5; const val SPC = 6; const val VOL = 7
+    const val IPL = 0; const val CRIDA = 1; const val PORT = 2; const val ESPERA = 3; const val RAM = 4; const val BYTE = 5; const val SPC = 6; const val VOL = 7; const val NUM = 8; const val REGS = 9
 
     /** Text (`i;c82908E/x;w8000;p0F0`) -> triplets. Llença si no s'entén. */
     fun llegeix(t: String): IntArray {
@@ -28,6 +30,8 @@ object SeqSnes {
                 'p' -> o.addAll(listOf(PORT, p.substring(1, 2).toInt(16), p.substring(2).toInt(16)))
                 'w' -> o.addAll(listOf(ESPERA, p.substring(1).toInt(), 0))
                 'r' -> o.addAll(listOf(RAM, p.substring(1).toInt(16), 0))
+                'x' -> o.addAll(listOf(REGS, p.substring(1).substringBefore(':').toInt(16), p.substringAfter(':', "0").toInt(16)))
+                'n' -> o.addAll(listOf(NUM, p.substring(1).toInt(16), 0))
                 'v' -> o.addAll(listOf(VOL, p.substring(1).toInt(16), 0))
                 's' -> o.addAll(listOf(SPC, p.substring(1).substringBefore('=').toInt(16), p.substringAfter('=').toInt(16)))
                 'm' -> o.addAll(listOf(BYTE, p.substring(1).substringBefore('=').toInt(16), p.substringAfter('=').toInt(16)))
@@ -44,15 +48,16 @@ object SeqSnes {
     fun executa(seq: IntArray, spc: SnesSpc, rom: RomSnes, codi: Int): Boolean {
         val bus = SnesPrincipal(rom, spc); val cpu = Cpu65816(bus); val buf = ShortArray(2048)
         alBus?.invoke(bus)
-        var k = 0
+        var k = 0; var xs = 0; var ys = 0
         while (k + 2 < seq.size) {
             val op = seq[k]; val p1 = seq[k + 1]; val p2 = seq[k + 2]; k += 3
             when (op) {
                 IPL -> repeat(100_000) { spc.provaPas() }
                 CRIDA -> {
                     val av = if (p2 and 4 != 0) codi else if (p2 and 16 != 0) (codi shr 8) and 255 else if (p2 and 8 != 0) (p2 shr 8) and 0xFFFF else 0
-                    cpu.crida(p1, av); cpu.a = av and (if (p2 and 1 != 0) 0xFFFF else 0xFF)
+                    cpu.crida(p1, av); cpu.a = av and (if (p2 and 1 != 0) 0xFFFF else 0xFF); cpu.x = xs; cpu.y = ys; xs = 0; ys = 0
                     if (p2 and 1 != 0) cpu.fm = false; if (p2 and 2 != 0) cpu.fx = false
+                    if (cpu.fx) { cpu.x = cpu.x and 255; cpu.y = cpu.y and 255 }
                     var n = 0; var acc = 0.0
                     while (!cpu.tornat && n < 20_000_000) { cpu.pas(); n++; acc += 0.4; while (acc >= 1.0) { spc.provaPas(); acc -= 1.0 } }
                     if (!cpu.tornat) return false
@@ -62,6 +67,8 @@ object SeqSnes {
                 BYTE -> bus.wr(0x7E0000 or (p1 and 0xFFFF), p2 and 255)
                 SPC -> spc.ram[p1 and 0xFFFF] = p2.toByte()
                 VOL -> spc.volFix = p1 and 0x7F
+                REGS -> { xs = p1 and 0xFFFF; ys = p2 and 0xFFFF }
+                NUM -> bus.wr(0x7E0000 or (p1 and 0xFFFF), codi and 255)
                 RAM -> { bus.wr(0x7E0000 or (p1 and 0xFFFF), codi and 255); bus.wr(0x7E0000 or ((p1 + 1) and 0xFFFF), (codi shr 8) and 255); bus.wr(0x7E0000 or ((p1 + 2) and 0xFFFF), (codi shr 16) and 255) }
             }
         }

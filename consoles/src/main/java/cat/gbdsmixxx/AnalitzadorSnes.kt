@@ -55,6 +55,8 @@ class SnesPrincipal(private val rom: RomSnes, private val spc: SnesSpc) : Bus658
     var joy = 0
     /** Per a proves: cada escriptura de la CPU als ports (port, valor). */
     @JvmField var alPort: ((Int, Int) -> Unit)? = null
+    /** Per a l'analitzador: cada lectura (false) o escriptura (true) dels 8 KB baixos de la WRAM ($0000-$1FFF), amb l'adreça. */
+    @JvmField var alWram: ((Int, Boolean, Int) -> Unit)? = null
     var frame = 0
     private var mulA = 0; private var mulR = 0; private var divQ = 0; private var divR = 0
     val xocs = ArrayList<IntArray>()                  // instantànies dels ports (frame, p0, p1, p2, p3) cada cop que la CPU llegeix un port després d'haver-hi escrit
@@ -65,10 +67,10 @@ class SnesPrincipal(private val rom: RomSnes, private val spc: SnesSpc) : Bus658
     }
     override fun rd(a: Int): Int {
         val bk = (a shr 16) and 255; val o = a and 0xFFFF
-        if (bk == 0x7E) return wram[o].toInt() and 255
+        if (bk == 0x7E) { if (o < 0x2000) alWram?.invoke(o, false, wram[o].toInt() and 255); return wram[o].toInt() and 255 }
         if (bk == 0x7F) return wram[0x10000 + o].toInt() and 255
         if ((bk and 0x7F) < 0x40) {
-            if (o < 0x2000) return wram[o].toInt() and 255
+            if (o < 0x2000) { alWram?.invoke(o, false, wram[o].toInt() and 255); return wram[o].toInt() and 255 }
             if (o < 0x2100) return 0
             if (o in 0x2137..0x213F) return llegeixPpu(o)
             if (o < 0x2140) return 0
@@ -104,10 +106,10 @@ class SnesPrincipal(private val rom: RomSnes, private val spc: SnesSpc) : Bus658
     override fun wr(a: Int, v0: Int) {
         val v = v0 and 255; val bk = (a shr 16) and 255; val o = a and 0xFFFF
         posSram(bk, o).let { if (it >= 0) { sram[it] = v.toByte(); return } }
-        if (bk == 0x7E) { wram[o] = v.toByte(); return }
+        if (bk == 0x7E) { if (o < 0x2000) alWram?.invoke(o, true, v); wram[o] = v.toByte(); return }
         if (bk == 0x7F) { wram[0x10000 + o] = v.toByte(); return }
         if ((bk and 0x7F) >= 0x40) return
-        if (o < 0x2000) { wram[o] = v.toByte(); return }
+        if (o < 0x2000) { alWram?.invoke(o, true, v); wram[o] = v.toByte(); return }
         if (o in 0x2140..0x217F) { portW[o and 3] = v; brut = true; spc.escriuPort(o and 3, v); alPort?.invoke(o and 3, v); return }
         wrB(o, v)
     }
@@ -252,6 +254,56 @@ object AnalitzadorSnes {
         return trobats.filter { it and 0x80 == 0 || (it and 0x7F) !in trobats }
     }
 
+    /** Una crida gravada: SP després del JSL, adreça, A, X, Y, mida dels registres (1 = A de 16 bits, 2 = X/Y de 16 bits), fotograma; entrades = WRAM llegida abans d'escriure-la. */
+    class GravCrida(val sp: Int, val adr: Int, val a: Int, val x: Int, val y: Int, val mida: Int, val frame: Int) {
+        val entrades = LinkedHashMap<Int, Int>(); val escrits = HashSet<Int>(); var so = false
+        fun clau() = listOf(adr, a, x, y, mida) + entrades.entries.map { (it.key shl 8) or it.value }
+    }
+
+    /**
+     * Sondeig per gravació (2026-12-01; el mètode de Final Fight 3, Illusion of Time, Joe & Mac, Mystic Quest i Tales of Phantasia, fet sol): les crides de so del joc fins a la
+     * primera nota es tornen a fer sense el joc (seqüència `SeqSnes`: els paràmetres de WRAM amb `m`, X/Y amb `x`, A fix), amb l'espera entre fotogrames. Si sona en silenci de
+     * volum, es prova el volum fix (`v20`). Després es busca el paràmetre que canvia la cançó: l'A o un byte d'entrada de les últimes crides (prova curta 1-24) i l'escombrat sencer.
+     * Torna (seqüència, codis) o null.
+     */
+    fun probaGravacio(rom: RomSnes, crides: List<GravCrida>, kon1: Int, sb: StringBuilder): Pair<String, List<Int>>? {
+        val fins = crides.filter { it.frame <= kon1 }
+        if (fins.isEmpty()) return null
+        val unes = ArrayList<GravCrida>(); for (k in fins) if (unes.isEmpty() || unes.last().clau() != k.clau()) unes.add(k)
+        val l = if (unes.size <= 64) unes else unes.take(32) + unes.takeLast(32)
+        fun fl(m: Int) = (if (m and 1 != 0) "a" else "") + (if (m and 2 != 0) "x" else "")
+        /** `var`: (índex de la crida, -1 = A o adreça de WRAM) del paràmetre que porta el codi. */
+        fun munta(vol: Boolean, idx: Int, param: Int): String {
+            val b = StringBuilder(if (vol) "v20;i" else "i")
+            for ((i, k) in l.withIndex()) {
+                if (i > 0) b.append(";w").append(((k.frame - l[i - 1].frame) * 534).coerceIn(534, 16020))
+                for ((o, v) in k.entrades) b.append(if (i == idx && o == param) ";n%X".format(o) else ";m%X=%X".format(o, v))
+                if (k.x != 0 || k.y != 0) b.append(";x%X:%X".format(k.x, k.y))
+                val a = if (k.mida and 1 != 0) k.a else k.a and 255
+                b.append(";c%X/%s".format(k.adr, fl(k.mida))).append(if (i == idx && param == -1) "v" else "=%X".format(a))
+            }
+            return b.toString()
+        }
+        // la seqüència tal com la fa el joc ha de sonar
+        fun sona(sq: String): Boolean { val s = SnesSpc(); if (!SeqSnes.executa(SeqSnes.llegeix(sq), s, rom, 0)) return false; energia(s, 8000); return energia(s, 32040) > 100000L }
+        var vol = false
+        if (!sona(munta(false, -1, 0))) { if (sona(munta(true, -1, 0))) vol = true else { sb.append("Sondeig per gravació: ${l.size} crides de so fins a la primera nota (fotograma $kon1); sense el joc no sona\n"); return null } }
+        sb.append("Sondeig per gravació: ${l.size} crides de so fins a la primera nota (fotograma $kon1)${if (vol) ", amb volum fix" else ""}\n")
+        var millor = 0; var triat: String? = null
+        for (i in (l.size - 3).coerceAtLeast(0) until l.size) {
+            val params = listOf(-1) + l[i].entrades.keys.take(12)
+            for (pm in params) {
+                val sq = munta(vol, i, pm); val n = probaSeq(rom, sq, 1..24, rapid = true).size
+                if (n > 1) sb.append("  crida \$%06X, %s: %d\n".format(l[i].adr, if (pm < 0) "A" else "WRAM \$%04X".format(pm), n))
+                if (n > millor) { millor = n; triat = sq }
+            }
+        }
+        val t = triat ?: return null
+        if (millor < 2) return null
+        val c = probaSeq(rom, t, 0..255)
+        return if (c.isEmpty()) null else t to c
+    }
+
     fun analitza(nom: String, bytes: ByteArray, frames: Int = 2400, proba: Boolean = true): String {
         val sb = StringBuilder("== $nom ==\n")
         val rom = RomSnes(bytes)
@@ -272,10 +324,21 @@ object AnalitzadorSnes {
         val actives = ArrayList<IntArray>(); val rutinesSo = LinkedHashMap<Int, IntArray>()
         val jslAbans = cpu.alJsl
         cpu.alJsl = { t, av -> jslAbans?.invoke(t, av); val sp = cpu.sp; actives.removeAll { it[0] <= sp }; actives.add(intArrayOf(sp, t, cpu.a and 0xFFFF, (if (cpu.fm) 0 else 1) or (if (cpu.fx) 0 else 2))) }
+        // Gravació (2026-12-01, com l'analitzador de GB): cada crida JSL amb els seus registres d'entrada i els bytes de la WRAM baixa que llegeix abans d'haver-los escrit
+        // (els paràmetres que el joc li deixa); les que escriuen als ports, en ordre, són les crides de so. I el primer KON del DSP (la primera nota).
+        val fr = ArrayList<GravCrida>(); val cridesSo = ArrayList<GravCrida>(); var kon1 = -1
+        val jsl2 = cpu.alJsl
+        cpu.alJsl = { t, av -> jsl2?.invoke(t, av); val sp = cpu.sp; fr.removeAll { it.sp <= sp }
+            fr.add(GravCrida(sp, t, cpu.a and 0xFFFF, cpu.x, cpu.y, (if (cpu.fm) 0 else 1) or (if (cpu.fx) 0 else 2), bus.frame)) }
+        bus.alWram = { o, w, v -> if (fr.isNotEmpty()) { val sp = cpu.sp; for (k in fr) { if (k.sp < sp) continue
+            if (w) k.escrits.add(o) else if (o !in k.escrits && o !in k.entrades && k.entrades.size < 48 && o < ((sp and 0xFFFF) - 0x40).coerceAtLeast(0x100)) k.entrades[o] = v } } }
+        spc.alDsp = { r, v -> if (r == 0x4C && v != 0 && kon1 < 0 && fase >= 1) kon1 = bus.frame }
         bus.alPort = { p, _ ->
             if (rutina < 0 && fase >= 1 && p == 0 && pilaJsl.isNotEmpty()) rutina = pilaJsl.last()
             val sp = cpu.sp; actives.removeAll { it[0] < sp }
             actives.minByOrNull { it[0] }?.let { k -> if (rutinesSo.size < 12 && k[1] !in rutinesSo) rutinesSo[k[1]] = intArrayOf(k[2], k[3]) }
+            fr.removeAll { it.sp < sp }
+            fr.minByOrNull { it.sp }?.let { k -> if (!k.so && cridesSo.size < 600) { k.so = true; cridesSo.add(k) } }
         }
         try {
             cpu.reset()
@@ -373,6 +436,10 @@ object AnalitzadorSnes {
             if (sbp.isNotEmpty()) sb.append("Sondeig sense blocs (seqüència: sons diferents amb el codi 1-24):\n").append(sbp)
             seqTrobada?.let { codis = probaSeq(rom, it, 0..255) }
             if (codis.isEmpty()) seqTrobada = null
+        }
+        if (codis.isEmpty() && proba && kon1 >= 0 && cridesSo.isNotEmpty()) {
+            val r = probaGravacio(rom, cridesSo, kon1, sb)
+            if (r != null) { seqTrobada = r.first; codis = r.second }
         }
         if (exec >= 0) {
             val ords = bus.xocs.subList(inici, bus.xocs.size)
