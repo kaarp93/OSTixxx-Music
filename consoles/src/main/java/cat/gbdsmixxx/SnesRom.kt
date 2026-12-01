@@ -8,13 +8,19 @@ class RomSnes(bytes: ByteArray) {
     val d: ByteArray = if (bytes.size % 1024 == 512) bytes.copyOfRange(512, bytes.size) else bytes
     private fun u16(o: Int) = if (o + 1 < d.size) (d[o].toInt() and 255) or ((d[o + 1].toInt() and 255) shl 8) else 0
     private fun capcaleraOk(o: Int) = o + 0x30 <= d.size && (u16(o + 0x1C) xor u16(o + 0x1E)) == 0xFFFF
-    val hiRom: Boolean = !capcaleraOk(0x7FC0) && capcaleraOk(0xFFC0)
+    /**
+     * ExHiROM (2026-12-01, fullsnes «ExHiROM Files»; Tales of Phantasia, Dai Kaiju Monogatari 2): la capçalera és a $40FFC0 del fitxer; els bancs $C0-$FF són els 4 MB primers
+     * i els $40-$7D, els de després (les meitats altes dels bancs $80-$BF i $00-$3F en són els miralls).
+     */
+    val exHi: Boolean = d.size > 0x400000 && capcaleraOk(0x40FFC0)
+    val hiRom: Boolean = exHi || (!capcaleraOk(0x7FC0) && capcaleraOk(0xFFC0))
     /** Títol de la capçalera interna (21 caràcters). */
-    val titol: String get() = String(d, if (hiRom) 0xFFC0 else 0x7FC0, 21, Charsets.ISO_8859_1).trimEnd()
+    val titol: String get() = String(d, if (exHi) 0x40FFC0 else if (hiRom) 0xFFC0 else 0x7FC0, 21, Charsets.ISO_8859_1).trimEnd()
     /** Posició dins el fitxer d'una adreça SNES (`banc`:`adr`), o -1 si no hi cau. */
     fun fitxer(banc: Int, adr: Int): Int {
         val b = banc and 0xFF
-        val o = if (hiRom) { if (adr < 0x8000 && (b and 0x7F) < 0x40) return -1; (b and 0x3F) * 0x10000 + adr } else { if (adr < 0x8000) return -1; (b and 0x7F) * 0x8000 + (adr - 0x8000) }
+        val o = if (exHi) { if (adr < 0x8000 && (b and 0x7F) < 0x40) return -1; (if (b and 0x80 != 0) 0 else 0x400000) + (b and 0x3F) * 0x10000 + adr }
+        else if (hiRom) { if (adr < 0x8000 && (b and 0x7F) < 0x40) return -1; (b and 0x3F) * 0x10000 + adr } else { if (adr < 0x8000) return -1; (b and 0x7F) * 0x8000 + (adr - 0x8000) }
         return if (o in d.indices) o else -1
     }
     fun u8(banc: Int, adr: Int): Int { val o = fitxer(banc, adr); return if (o < 0) 0 else d[o].toInt() and 255 }
