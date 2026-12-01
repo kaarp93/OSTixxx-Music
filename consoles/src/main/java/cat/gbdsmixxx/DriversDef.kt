@@ -66,7 +66,9 @@ class DefNesAuto(override val crc: Long, override val titol: String, val f: RutD
 class DefSnesAuto(override val crc: Long, override val titol: String, val blocs: IntArray, val exec: Int, val port: Int, val codis: IntArray, override val noms: List<String>,
                   override val origen: TipusDriver = TipusDriver.AUTO, val crida: Int = -1, val ini: IntArray = IntArray(0),
                   /** Rutina de so per als codis d'inici (`ini`), si no és `crida` (2026-12-01, Final Fight 3: CC0003 puja el motor i CC0009 carrega la cançó). -1 = `crida`. */
-                  val iniCrida: Int = -1) : DefDriver() {
+                  val iniCrida: Int = -1,
+                  /** Seqüència de passos (`SeqSnes`), triplets (op, p1, p2); buida = el mode d'abans (blocs/crida). */
+                  val seq: IntArray = IntArray(0)) : DefDriver() {
     override val format get() = FORMAT_SNES
     override val cgb get() = false
 }
@@ -157,9 +159,10 @@ object DriversDef {
                     val bl = c["blocs"]!!.split(";").filter { it.isNotEmpty() && it != "-" }.flatMap { q -> q.split(":").map { hex(it) } }.toIntArray()
                     val cs = c["codis"]!!.split(",").filter { it.isNotEmpty() }.map { hex(it) }
                     val ic = c["inicrida"]?.let { hex(it) } ?: -1
-                    if ((bl.isEmpty() && c["crida"] == null) || cs.isEmpty()) { errors?.add("$fitxer: AUTO_SNES sense blocs o sense cançons"); continue }
-                    out.add(DefSnesAuto(crc, titol(fitxer), bl, hex(c["exec"]!!), hex(c["port"] ?: "0"), cs.toIntArray(), cs.map { "So $%02X".format(it) }, origen,
-                        c["crida"]?.let { hex(it) } ?: -1, c["ini"]?.split(",")?.filter { it.isNotEmpty() }?.map { hex(it) }?.toIntArray() ?: IntArray(0), ic))
+                    val sq = c["seq"]?.let { SeqSnes.llegeix(it) } ?: IntArray(0)
+                    if ((bl.isEmpty() && c["crida"] == null && sq.isEmpty()) || cs.isEmpty()) { errors?.add("$fitxer: AUTO_SNES sense blocs o sense cançons"); continue }
+                    out.add(DefSnesAuto(crc, titol(fitxer), bl, hex(c["exec"]!!), hex(c["port"] ?: "0"), cs.toIntArray(), if (cs.any { it > 0xFF }) cs.indices.map { "Cançó " + (it + 1) } else cs.map { "So $%02X".format(it) }, origen,
+                        c["crida"]?.let { hex(it) } ?: -1, c["ini"]?.split(",")?.filter { it.isNotEmpty() }?.map { hex(it) }?.toIntArray() ?: IntArray(0), ic, sq))
                 } else if (l.startsWith("AUTO_NES ")) {
                     val c = camps(l); val crc = c["crc"]!!.toLong(16); val cs = sos(l.substringAfter("codis=")); if (cs.size < 2) { errors?.add("$fitxer: AUTO_NES amb menys de 2 sons"); continue }
                     val ram = c["ram"] ?: "-"; val rp = ram.split("+")
