@@ -87,11 +87,23 @@ class SnesPrincipal(private val rom: RomSnes, private val spc: SnesSpc) : Bus658
                 else -> regs[o - 0x4200]
             }
         }
+        posSram(bk, o).let { if (it >= 0) return sram[it].toInt() and 255 }
         val f = rom.fitxer(bk, o)
         return if (f >= 0) rom.d[f].toInt() and 255 else 0
     }
+    /**
+     * SRAM del cartutx (2026-12-01; fullsnes «HiROM ---> SRAM at 30h-3Fh,B0h-BFh:6000h-7FFFh», «LoROM ---> SRAM at 70h-7Dh,F0h-FFh:0000h-7FFFh»): els jocs hi desen
+     * els ajustos (Tales of Phantasia, el volum) i els tornen a llegir. Comença buida (com un cartutx sense partides) i no es desa enlloc.
+     */
+    private val sram = ByteArray(0x20000)
+    private fun posSram(bk: Int, o: Int): Int {
+        val b = bk and 0x7F
+        return if (rom.hiRom) { if (b in 0x20..0x3F && o in 0x6000..0x7FFF) ((b and 0x0F) shl 13) or (o - 0x6000) else -1 }
+        else { if (b in 0x70..0x7D && o < 0x8000) (((b - 0x70) shl 15) or o) and 0x1FFFF else -1 }
+    }
     override fun wr(a: Int, v0: Int) {
         val v = v0 and 255; val bk = (a shr 16) and 255; val o = a and 0xFFFF
+        posSram(bk, o).let { if (it >= 0) { sram[it] = v.toByte(); return } }
         if (bk == 0x7E) { wram[o] = v.toByte(); return }
         if (bk == 0x7F) { wram[0x10000 + o] = v.toByte(); return }
         if ((bk and 0x7F) >= 0x40) return
