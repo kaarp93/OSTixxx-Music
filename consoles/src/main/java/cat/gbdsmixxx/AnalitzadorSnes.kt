@@ -180,6 +180,31 @@ object AnalitzadorSnes {
         return trobats.filter { it and 0x80 == 0 || (it and 0x7F) !in trobats }
     }
 
+    /**
+     * Mode «arrenca» dels drivers (2026-12-01): executa el joc des del reset (amb Start/A cada 4 s, com l'analitzador) fins a la crida número `k` (0 = la primera) a la rutina
+     * `rutina`; hi posa `codi` al byte baix d'A i continua fins que torna. Després el joc s'atura i l'SPC700 (`spc`, que ha de ser nou) ja té el motor i la cançó.
+     * Determinista: el mateix joc arriba sempre al mateix punt. Fals si no hi arriba en `maxFrames`.
+     */
+    fun arrencaFinsCrida(rom: RomSnes, spc: SnesSpc, rutina: Int, k: Int, codi: Int, maxFrames: Int = 6000): Boolean {
+        val bus = SnesPrincipal(rom, spc); val cpu = Cpu65816(bus)
+        var n0 = 0; var spCrida = -1
+        cpu.alJsl = { t, _ -> if (t == rutina) { if (n0 == k) { cpu.a = (cpu.a and 0xFF00) or (codi and 255); spCrida = cpu.sp }; n0++ } }
+        cpu.reset(); var acc = 0.0
+        for (f in 0 until maxFrames) {
+            bus.frame = f; bus.vblank = true; bus.nmiFlag = true
+            bus.joy = if (f % 240 in 120..128) 0x1080 else 0
+            if (bus.nmitimen and 0x80 != 0) cpu.nmi()
+            var n = 0
+            while (n < 14000) {
+                if (n >= 3000) bus.vblank = false
+                cpu.pas(); n++
+                if (spCrida >= 0 && cpu.sp > spCrida) return true
+                acc += 0.4; while (acc >= 1.0) { spc.provaPas(); acc -= 1.0 }
+            }
+        }
+        return false
+    }
+
     fun analitza(nom: String, bytes: ByteArray, frames: Int = 2400, proba: Boolean = true): String {
         val sb = StringBuilder("== $nom ==\n")
         val rom = RomSnes(bytes)

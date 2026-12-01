@@ -5,10 +5,13 @@ package cat.gbdsmixxx
  * adreça de destí i mida), hi arrenca a `exec` i escriu al `port` el codi de la cançó. Sense `crida`, només serveix per a les cançons que ja són dins dels blocs inicials; amb `crida`, el codi es passa a la rutina de so del joc, que puja la cançó si cal.
  */
 class DriverSnesAuto(override val nom: String, val titol: String, val crc: Long, val blocs: IntArray, val exec: Int, val port: Int, val codis: IntArray, noms: List<String>,
-                     val crida: Int = -1, val ini: IntArray = IntArray(0)) : SnesDriver {
+                     val crida: Int = -1, val ini: IntArray = IntArray(0), val arrenca: Int = -1) : SnesDriver {
     override val cancons: List<String> = noms
     override fun reconeix(rom: RomSnes): Boolean = true          // el registre l'identifica pel CRC32 del fitxer
     override fun inicia(spc: SnesSpc, rom: RomSnes, id: Int) {
+        if (arrenca >= 0) {          // mode «arrenca»: el joc mateix puja el motor i la cançó (Final Fight 3)
+            AnalitzadorSnes.arrencaFinsCrida(rom, spc, crida, arrenca, codis[(id - 1).coerceIn(0, codis.size - 1)]); return
+        }
         for (k in 0 until blocs.size / 3) {
             val pos = blocs[3 * k]; val adr = blocs[3 * k + 1]; val len = blocs[3 * k + 2]
             if (pos < 0 || pos + len > rom.d.size) continue
