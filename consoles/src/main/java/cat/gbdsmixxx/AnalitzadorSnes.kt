@@ -271,6 +271,45 @@ object AnalitzadorSnes {
      * volum, es prova el volum fix (`v20`). Després es busca el paràmetre que canvia la cançó: l'A o un byte d'entrada de les últimes crides (prova curta 1-24) i l'escombrat sencer.
      * Torna (seqüència, codis) o null.
      */
+    private fun fl(m: Int) = (if (m and 1 != 0) "a" else "") + (if (m and 2 != 0) "x" else "")
+    /** Seqüència de les crides `l` (`idx`: la que porta el codi; `param`: -1 = A, si no l'adreça de WRAM), amb volum fix si `vol`. */
+    private fun muntaSeq(l: List<GravCrida>, vol: Boolean, idx: Int, param: Int): String {
+        val b = StringBuilder(if (vol) "v20;i" else "i")
+        for ((i, k) in l.withIndex()) {
+            if (i > 0) b.append(";w").append(((k.frame - l[i - 1].frame) * 534).coerceIn(534, 16020))
+            for ((o, v) in k.entrades) b.append(if (i == idx && o == param) ";n%X".format(o) else ";m%X=%X".format(o, v))
+            if (k.x != 0 || k.y != 0) b.append(";x%X:%X".format(k.x, k.y))
+            if (k.dbr != 0) b.append(";D%X".format(k.dbr))
+            val a = if (k.mida and 1 != 0) k.a else k.a and 255
+            b.append(";c%X/%s%s".format(k.adr, fl(k.mida), if (k.curta) "j" else "")).append(if (i == idx && param == -1) "v" else "=%X".format(a))
+        }
+        return b.toString()
+    }
+    /**
+     * Sondeig per rutina candidata (2026-12-01, el driver de Super Street Fighter II fet sol): per a cada rutina cridada amb A diferents (`candidates`, en ordre), es fan
+     * sense el joc les crides de so anteriors a la seva primera crida i la candidata amb A = codi (amb el seu DBR i les entrades de WRAM). Es queda la que dona més sons.
+     */
+    fun probaCandidates(rom: RomSnes, crides: List<GravCrida>, candidates: List<Int>, totes: List<GravCrida>, sb: StringBuilder): Pair<String, List<Int>>? {
+        var millor = 0; var triat: String? = null
+        for (r in candidates.take(8)) {
+            val primera = totes.first { it.adr == r }
+            val abans = crides.filter { it.frame < primera.frame }
+            val unes = ArrayList<GravCrida>(); for (k in abans) if (unes.isEmpty() || unes.last().clau() != k.clau()) unes.add(k)
+            val pre = if (unes.size <= 48) unes else unes.take(24) + unes.takeLast(24)
+            val l = pre + primera
+            for (vol in listOf(false, true)) {
+                val sq = muntaSeq(l, vol, l.size - 1, -1); val n = probaSeq(rom, sq, 1..40, rapid = true).size
+                sb.append("  candidata \$%06X%s: %d sons diferents (A = 1-40)\n".format(r, if (vol) " amb volum fix" else "", n))
+                if (n > millor) { millor = n; triat = sq }
+                if (n > 0) break
+            }
+        }
+        val t = triat ?: return null
+        if (millor < 2) return null
+        val c = probaSeq(rom, t, 0..255)
+        return if (c.isEmpty()) null else t to c
+    }
+
     fun probaGravacio(rom: RomSnes, crides: List<GravCrida>, kon1: Int, sb: StringBuilder): Pair<String, List<Int>>? {
         val fins = crides.filter { it.frame <= kon1 }
         if (fins.isEmpty()) return null
@@ -461,6 +500,10 @@ object AnalitzadorSnes {
         if (codis.isEmpty() && proba && kon1 >= 0 && cridesSo.isNotEmpty()) {
             val r = probaGravacio(rom, cridesSo, kon1, sb)
             if (r != null) { seqTrobada = r.first; codis = r.second }
+        }
+        if (codis.isEmpty() && proba && cridesSo.isNotEmpty()) {
+            val cand = totesSo.groupBy { it.adr }.filter { (_, l) -> l.map { it.a and 255 }.distinct().size >= 2 }.entries.sortedBy { it.value.first().frame }.map { it.key }
+            if (cand.isNotEmpty()) { sb.append("Sondeig per rutina candidata:\n"); val r = probaCandidates(rom, cridesSo, cand, totesSo, sb); if (r != null) { seqTrobada = r.first; codis = r.second } }
         }
         if (exec >= 0) {
             val ords = bus.xocs.subList(inici, bus.xocs.size)
