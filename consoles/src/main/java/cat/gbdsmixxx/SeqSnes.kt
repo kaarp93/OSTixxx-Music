@@ -5,7 +5,7 @@ package cat.gbdsmixxx
  * puja el motor amb una rutina del joc, el posa en mode de càrrega pel port 0, posa l'adreça de la cançó (a la ROM) a la RAM, la puja amb una altra rutina i la fa sonar.
  * Tot ho fa el codi del joc sobre les dades de la ROM; el driver només en diu l'ordre. Es desa com a triplets (op, p1, p2):
  *  - `i` (IPL, 0): l'SPC700 nou arriba a la seva ROM d'arrencada;
- *  - `c<adr>[/axv]` (CRIDA, 1): JSL a la rutina; `a` = A de 16 bits, `x` = X/Y de 16 bits, `v` = A = codi de la cançó;
+ *  - `c<adr>[/axv][=<A>]` (CRIDA, 1): JSL a la rutina; `a` = A de 16 bits, `x` = X/Y de 16 bits, `v` = A = codi de la cançó, `h` = A = segon byte del codi (codi = grup × 256 + cançó), `=<A>` = A fix (hex);
  *  - `p<port><valor>` (PORT, 2): un valor (2 xifres hex) a un port (1 xifra);
  *  - `w<mostres>` (ESPERA, 3): l'SPC700 sol, en decimal;
  *  - `r<adr>` (RAM, 4): el codi de la cançó (24 bits, little endian) a la WRAM del banc $7E.
@@ -19,8 +19,9 @@ object SeqSnes {
         for (p in t.split(";").map { it.trim() }.filter { it.isNotEmpty() }) {
             when (p[0]) {
                 'i' -> o.addAll(listOf(IPL, 0, 0))
-                'c' -> { val adr = p.substring(1).substringBefore('/').toInt(16); val f = p.substringAfter('/', "")
-                    o.addAll(listOf(CRIDA, adr, (if ('a' in f) 1 else 0) or (if ('x' in f) 2 else 0) or (if ('v' in f) 4 else 0))) }
+                'c' -> { val q = p.substring(1).substringBefore('='); val adr = q.substringBefore('/').toInt(16); val f = q.substringAfter('/', "")
+                    val fix = p.substringAfter('=', "").takeIf { it.isNotEmpty() }?.toInt(16)
+                    o.addAll(listOf(CRIDA, adr, (if ('a' in f) 1 else 0) or (if ('x' in f) 2 else 0) or (if ('v' in f) 4 else 0) or (if ('h' in f) 16 else 0) or (if (fix != null) 8 or ((fix and 0xFFFF) shl 8) else 0))) }
                 'p' -> o.addAll(listOf(PORT, p.substring(1, 2).toInt(16), p.substring(2).toInt(16)))
                 'w' -> o.addAll(listOf(ESPERA, p.substring(1).toInt(), 0))
                 'r' -> o.addAll(listOf(RAM, p.substring(1).toInt(16), 0))
@@ -39,8 +40,8 @@ object SeqSnes {
             when (op) {
                 IPL -> repeat(100_000) { spc.provaPas() }
                 CRIDA -> {
-                    cpu.crida(p1, if (p2 and 4 != 0) codi else 0)
-                    if (p2 and 4 != 0) cpu.a = codi and (if (p2 and 1 != 0) 0xFFFF else 0xFF)
+                    val av = if (p2 and 4 != 0) codi else if (p2 and 16 != 0) (codi shr 8) and 255 else if (p2 and 8 != 0) (p2 shr 8) and 0xFFFF else 0
+                    cpu.crida(p1, av); cpu.a = av and (if (p2 and 1 != 0) 0xFFFF else 0xFF)
                     if (p2 and 1 != 0) cpu.fm = false; if (p2 and 2 != 0) cpu.fx = false
                     var n = 0; var acc = 0.0
                     while (!cpu.tornat && n < 20_000_000) { cpu.pas(); n++; acc += 0.4; while (acc >= 1.0) { spc.provaPas(); acc -= 1.0 } }
