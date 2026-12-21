@@ -295,6 +295,7 @@ abstract class SinteNesBase(protected val rom: NesRom, private val muts: Boolean
     override val nivells: FloatArray? get() = apu?.nivells
     override val oscil: OscDades? get() = apu?.oscil
     override fun notesMidi(out: FloatArray): Boolean { val a = apu ?: return false; a.notesMidi(out); return true }          // notes exactes dels registres
+    override val percussio: Int get() = apu?.percussio() ?: -1
     /** Pols, bucle i durada de la cançó (de l'anàlisi en silenci o de la partitura). */
     abstract val an: AnalisiRitme
     private var posV = PosRitme(AnalisiRitme.BUIDA)

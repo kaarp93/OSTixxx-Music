@@ -208,6 +208,7 @@ class NCanal(val no: Int) {
     /** syncFlag del NitroSDK (SND_exChannel_shared.h): 1 arrenca, 2 atura, 4 temporitzador, 8 volum, 10h panoràmica; s'aplica al maquinari al tic següent. */
     var sync = 0
     var sweepPitch = 0; var sweepLong = 0; var sweepCont = 0; var longitud = 0
+    var serie = 0          // número de la nota (`notesObertes`)
     var lfoCont = 0; var lfoRetardCont = 0; var lfoTipus = 0; var lfoVel = 16; var lfoProf = 0; var lfoRang = 1; var lfoRetard = 0
     var ona: Ona? = null
     var pistaM = 0
@@ -321,6 +322,11 @@ class Sinte(private val sdat: Sdat, seq: Int, private val muts: BooleanArray, so
         }
         return true
     }
+    private var serieN = 0
+    override fun notesObertes(f: (pista: Int, nota: Int, serie: Int) -> Unit): Boolean {
+        for (c in canals) { val i = (c.pista?.num ?: continue).coerceIn(0, 15); if (c.actiu && c.tipus != 2 && c.estat != 3) f(i, (c.key + 12 * octT[i]).coerceIn(0, 127), c.serie) }
+        return true
+    }
     override val nivells: FloatArray? get() = FloatArray(16) { i ->
         var m = 0f
         for (c in ArrayList(pistes[i].canals)) { if (!c.actiu) continue; m = maxOf(m, c.vel / 127f * (if (c.estat == 3) 0.35f else 1f)) }
@@ -408,7 +414,7 @@ class Sinte(private val sdat: Sdat, seq: Int, private val muts: BooleanArray, so
         var longitud = longitud0
         var c: NCanal? = null
         if (t.tie && t.canals.isNotEmpty()) {
-            c = t.canals[0]; c.key = key; c.vel = vel
+            c = t.canals[0]; c.key = key; c.vel = vel; c.serie = ++serieN
         } else {
             val r = banc.regio(prg, key) ?: return
             val mask = when (r.tipus) { 1 -> 0xFFFF; 2 -> 0x3F00; 3 -> 0xC000; else -> return } and mascara
@@ -426,7 +432,7 @@ class Sinte(private val sdat: Sdat, seq: Int, private val muts: BooleanArray, so
             n.iniciat = true; n.actiu = true
             n.prio = (t.prio + prioJugador) and 0xFF; n.vs = 127          // ExChannelSetup desa la prioritat en un u8; n.autoSweep = true; n.userDecay = 0; n.userDecay2 = 0; n.userPitch = 0; n.userPan = 0; n.panRange = 127
             n.sweepPitch = 0; n.sweepLong = 0; n.sweepCont = 0
-            n.key = key; n.origKey = r.nota; n.vel = vel
+            n.key = key; n.origKey = r.nota; n.vel = vel; n.serie = ++serieN
             n.posaAtac(r.a); n.posaDecau(r.d); n.sost = r.s.coerceIn(0, 127); n.posaAlli(rel)
             n.initPan = r.pan - 64
             n.pista = t; t.canals.add(0, n)

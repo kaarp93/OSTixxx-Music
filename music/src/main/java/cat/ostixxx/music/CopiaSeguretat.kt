@@ -133,7 +133,7 @@ object CopiaSeguretat {
         val app = ctx.applicationContext
         val nomF = try { RomsMusica.nomFitxer(app, uri) } catch (e: Throwable) { null }
         if (nomF != null && !nomF.lowercase().endsWith("." + Ostx.EXTENSIO)) { fet(listOf(false to t("No és una còpia d'OSTixxx (.ostx)") + ": " + nomF), false); return }
-        Thread {
+        cat.gbdsmixxx.CuaImport.fes {
             val r = ArrayList<Pair<Boolean, String>>(); var falten = 0
             val lectura = try { app.contentResolver.openInputStream(uri)!!.use { Ostx.llegeix(it) } } catch (e: Throwable) { r.add(false to motiu(e)); null }
             if (lectura != null) {
@@ -185,7 +185,7 @@ object CopiaSeguretat {
                 }
             }
             principal.post { Informe.linies = r; fet(r, falten > 0); App.carrega(app) }
-        }.also { it.isDaemon = true }.start()
+        }
     }
 }
 

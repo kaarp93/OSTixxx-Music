@@ -233,7 +233,7 @@ object RomsMusica {
 
     /** Jocs de GBA d'«Altres ràdios»: (codi, títol, URI de la ROM). */
     fun altresGba(ctx: Context): List<Triple<String, String, String>> = try {
-        DadesBin.taulaAmbMigracio(fitxerAltres(ctx), fitxerAltresTxt(ctx)).mapNotNull { p -> if (p.size >= 3) Triple(p[0], p[1], p[2]) else null }
+        TaulesImport.llegeix(fitxerAltres(ctx), fitxerAltresTxt(ctx)).mapNotNull { p -> if (p.size >= 3) Triple(p[0], p[1], p[2]) else null }
     } catch (e: Exception) { emptyList() }
 
     /** Llegeix tot el fitxer d'un URI en un sol array de la mida exacta (`readBytes` el duplica mentre creix i amb ROMs grans podia fer petar l'app); null si no es pot. */
@@ -286,7 +286,7 @@ object RomsMusica {
                 informe?.add(if (res != null) true to "$nom → $res" else false to "$nom: " + motiu.ifEmpty { t("Format no reconegut") })
             }
         }
-        try { camina(android.provider.DocumentsContract.getTreeDocumentId(arrel)) } catch (e: Exception) { }
+        TaulesImport.enLot { try { camina(android.provider.DocumentsContract.getTreeDocumentId(arrel)) } catch (e: Exception) { } }
         return bons to total
     }
 
@@ -296,7 +296,7 @@ object RomsMusica {
      */
     fun netejaAltres(ctx: Context): Pair<Int, Int> {
         val gba = altresGba(ctx).size
-        try { DadesBin.escriuTaula(fitxerAltres(ctx), emptyList()) } catch (e: Exception) { }          // buida la llista (neteja demanada i confirmada per l'usuari)
+        try { TaulesImport.buida(fitxerAltres(ctx)) } catch (e: Exception) { }          // buida la llista (neteja demanada i confirmada per l'usuari)
         cacheAltres.clear()
         var ds = 0
         for ((codi, _) in altresDisponibles(ctx)) {
@@ -309,7 +309,7 @@ object RomsMusica {
     }
 
     /** Nom del fitxer de la ROM sense l'extensió (el que es veu a «Altres ràdios»), o null si no es pot llegir. */
-    fun nomFitxer(ctx: Context, uri: android.net.Uri): String? = try {
+    fun nomFitxer(ctx: Context, uri: android.net.Uri): String? = if (uri.scheme == "file") uri.path?.let { File(it).nameWithoutExtension.trim().takeIf { n -> n.isNotEmpty() } } else try {
         ctx.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
             if (c.moveToFirst()) c.getString(0) else null
         }?.substringBeforeLast('.')?.trim()?.takeIf { it.isNotEmpty() }
@@ -325,15 +325,21 @@ object RomsMusica {
         return n
     }
 
+    private fun memoriaJusta(mida: Long): Boolean { val r = Runtime.getRuntime(); return r.maxMemory() - (r.totalMemory() - r.freeMemory()) < 4 * maxOf(mida, 0L) + (48L shl 20) }
+
+    /** El títol del joc de GBA d'aquest fitxer si ja és a la llista i la seva ROM encara es pot llegir (llavors «Revisa les carpetes» no la torna a importar ni li canvia l'URI i el títol). */
+    fun gbaJaHiEs(ctx: Context, f: File): String? = try {
+        val codi = java.io.RandomAccessFile(f, "r").use { r -> val b = ByteArray(4); r.seek(0xAC); r.readFully(b); String(b, Charsets.US_ASCII) }
+        altresGba(ctx).firstOrNull { it.first == codi }?.takeIf { ctx.contentResolver.openFileDescriptor(android.net.Uri.parse(it.third), "r")?.use { true } == true }?.second
+    } catch (e: Exception) { null }
+
     private fun importaAltreGba(ctx: Context, uri: android.net.Uri, bytes: ByteArray, codi: String): String? {
         val rom = try { RomGba(bytes) } catch (e: Exception) { return null }
         if (!esM4a(rom)) return null
         try { ctx.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (e: Exception) { }
         val titol = nomFitxer(ctx, uri) ?: String(bytes, 0xA0, 12, Charsets.US_ASCII).trim { it == ' ' || it.code == 0 }.lowercase().split(' ').filter { it.isNotEmpty() }
             .joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } }.ifEmpty { codi }
-        val altres = altresGba(ctx).filter { it.first != codi } + Triple(codi, titol.replace('\t', ' '), uri.toString())
-        val d = dir(ctx); d.mkdirs()
-        DadesBin.escriuTaula(fitxerAltres(ctx), altres.map { listOf(it.first, it.second, it.third) })
+        TaulesImport.posa(fitxerAltres(ctx), fitxerAltresTxt(ctx), listOf(codi, titol.replace('\t', ' '), uri.toString()))
         cacheAltres.put(codi, rom)
         return titol
     }
@@ -404,8 +410,10 @@ object RomsMusica {
 
     fun importa(ctx: Context, uri: android.net.Uri): String? {
         motiu = ""
-        buidaCaches(); System.gc()                       // les ROM de GBA/DS en memòria ocupen desenes de MB: es buiden abans de llegir-ne una de nova (una ROM de SNES de 4 MB donava OutOfMemoryError)
         val pfd = ctx.contentResolver.openFileDescriptor(uri, "r") ?: return no(t("No s'ha pogut obrir el fitxer"))
+        // les ROM de GBA/DS en memòria ocupen desenes de MB: es buiden abans de llegir-ne una de nova (una ROM de SNES de 4 MB donava OutOfMemoryError). Dins d'un lot, només si
+        // la memòria lliure no arriba de sobres per a aquest fitxer (abans, a cada un: centenars de recollides i la ROM que sona, rellegida)
+        if (!TaulesImport.enCurs || memoriaJusta(pfd.statSize)) { buidaCaches(); System.gc() }
         pfd.use {
             java.io.FileInputStream(it.fileDescriptor).channel.use { ch ->
                 val cap = java.nio.ByteBuffer.allocate(0x200); ch.position(0); ch.read(cap)

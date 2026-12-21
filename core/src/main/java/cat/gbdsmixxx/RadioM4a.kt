@@ -104,6 +104,7 @@ class M4aChan(val num: Int) {
     var cur = 0; var cnt = 0; var fw = 0                      // SoundMainRAM: mostra actual, mostres que queden i fracció de 23 bits
     var freq = 0L; var count0 = 0                             // SoundChannel.frequency (MidiKeyToFreq) i `count` que posa ply_note (track->unk_3C: inici de la mostra)
     // Game Boy
+    var serie = 0          // número de la nota (`notesObertes`)
     var length = 0; var sweep = 0; var wavRaw = 0; var wavOff = -1; var fReg = 0
     var envGoal = 0; var susGoal = 0; var envCounter = 0; var n4 = 0; var pan = 0; var panMask = 0; var modify = 0; var curWave = -2
 }
@@ -150,6 +151,9 @@ class M4aGb(private val gba: Boolean = true, private val taux: Int = 32768) {
     /** Buffer del canal 3: l'última mostra llegida. En fer trigger la posició torna a 0 però el buffer no es refà: fins al primer pas sona la mostra d'abans i la primera que es llegeix és la 1 (Pan Docs, «Wave channel (CH3)»). */
     private var waveBuf = 0; private var waveIni = false
     var lfsr = 0x7FFF; var noiseAcc = 0.0
+    /** Cops del canal de soroll (`Sintetitzador.percussio`); el so no en depèn. */
+    var copsSoroll = 0; private set
+    fun percussio(): Int { val p = nr3[4]; val r = p and 7; return (copsSoroll shl 7) or notaSoroll(262144.0 / ((if (r == 0) 0.5 else r.toDouble()) * (1 shl (p shr 4))), p and 8 != 0) }
     private var cnt = 0
 
     fun setDuty(ch: Int, v: Int) { duty[ch] = (v shr 6) and 3 }
@@ -209,6 +213,7 @@ class M4aGb(private val gba: Boolean = true, private val taux: Int = 32768) {
             else -> {
                 on[4] = nr2[4] and 0xF8 != 0; vol[4] = nr2[4] shr 4; pace[4] = nr2[4] and 7; up[4] = nr2[4] and 8 != 0
                 etimer[4] = if (pace[4] == 0) 8 else pace[4]; if (len[4] == 0) len[4] = 64; lfsr = 0x7FFF
+                if (on[4] && (vol[4] > 0 || up[4])) copsSoroll++
             }
         }
     }
@@ -396,6 +401,15 @@ class SinteGba(private val rom: RomGba, song: Int, private val muts: BooleanArra
                 if (i < out.size && out[i] < 0f) out[i] = (c.key + t.keyM).coerceAtLeast(0) + t.pitM / 256f
             }
         }
+        return true
+    }
+    private var serieN = 0
+    override fun notesObertes(f: (pista: Int, nota: Int, serie: Int) -> Unit): Boolean {
+        fun mira(c: M4aChan) {
+            val t = c.track ?: return
+            if (c.status and 0xC7 != 0 && c.status and 0x40 == 0 && c.type and 0x08 == 0 && c.type and 7 != 4) f(t.num.coerceIn(0, 15), (c.key + t.keyShift).coerceIn(0, 127), c.serie)
+        }
+        for (c in ds) mira(c); for (c in cgb) mira(c)
         return true
     }
     /** m4a: 24 rellotges per negra; cada fotograma (59,7275 Hz) suma `tempoI` i cada 150 és un rellotge. */
@@ -648,7 +662,7 @@ class SinteGba(private val rom: RomGba, song: Int, private val muts: BooleanArra
         if (t.lfoDelay != 0) clearModM(t)
         trkVolPitSet(t)
         ch.gate = t.gate; ch.midiKey = t.key; ch.vel = t.vel; ch.prio = pri
-        ch.key = key; ch.rhythmPan = rhythmPan
+        ch.key = key; ch.rhythmPan = rhythmPan; ch.serie = ++serieN
         ch.type = sub.type
         ch.attack = sub.attack; ch.decay = sub.decay; ch.sustain = sub.sustain; ch.release = sub.release
         ch.echoVol = t.echoVol; ch.echoLen = t.echoLen

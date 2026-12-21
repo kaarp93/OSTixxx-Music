@@ -14,7 +14,7 @@ object ProveidorConsolesImpl : ProveidorConsoles {
         fun catDe(sec: String, codi: String) = b.catDe(sec, codi)
         if (!DriversExtra.nomes) {
         // Game Boy: Cristall, Groc i Trading Card Game (motors portats de pret; les adreces es troben per contingut de la ROM)
-        val gbJson: org.json.JSONObject? = try { org.json.JSONObject(env.ctx.assets.open("gb_noms.json").bufferedReader().readText()) } catch (e: Exception) { null }
+        val gbJson: org.json.JSONObject? = try { JsonAssets.de(env.ctx, "gb_noms.json") } catch (e: Exception) { null }
         val ctxP = env.ctx
         for (codi in RomsConsoles.gbDisponibles(env.ctx)) {
             val j = gbJson ?: continue
@@ -69,10 +69,11 @@ object ProveidorConsolesImpl : ProveidorConsoles {
         }
         if (ModeCarrega.antic) emissoresAntic(ctx, b, l) else emissoresIndex(ctx, b, l)
         if (!DriversExtra.nomes) {
+        val ctxF = env.ctx
         // Fitxers .nsf (NES): un àlbum per fitxer; la CPU 6502 corre el seu init i el seu play
-        for ((nomF, n) in RomsConsoles.nsfLlista(env.ctx)) {
-            l.add(Emissora("NSF_$nomF", (1..maxOf(1, n.nCancons)).toList(), { t("Cançó") + " " + it }, { "#$it" }, { 4 }) { SinteNsf(n, it, RadioMotor.muts, RadioMotor.solo) }
-                .also { e -> e.vista = n.titol.ifEmpty { "NSF" }; e.altra = true; e.iconaNom = e.vista })
+        for ((nomF, titolF, ids) in RomsConsoles.nsfLlista(env.ctx)) {
+            l.add(Emissora("NSF_$nomF", ids, { t("Cançó") + " " + it }, { "#$it" }, { 4 }) { SinteNsf(RomsConsoles.carregaNsf(ctxF, nomF), it, RadioMotor.muts, RadioMotor.solo) }
+                .also { e -> e.vista = titolF.ifEmpty { "NSF" }; e.altra = true; e.iconaNom = e.vista })
         }
         // Fitxers .vgm: un àlbum per joc (etiqueta GD3), una cançó per fitxer
         for ((joc, llistaJoc) in RomsConsoles.vgmLlista(env.ctx).groupBy { it.second }) {
@@ -82,10 +83,9 @@ object ProveidorConsolesImpl : ProveidorConsoles {
             }.also { e -> e.vista = joc; e.altra = true; e.iconaNom = joc })
         }
         // Fitxers .gbs: un àlbum per fitxer; la CPU de Game Boy corre el seu init i el seu play
-        for ((nomF, g) in RomsConsoles.gbsLlista(env.ctx)) {
-            val drv = DriverGbs(g); val img = g.imatge
-            l.add(Emissora("GBS_$nomF", drv.ids.toList(), { t("Cançó") + " " + it }, { "#$it" }, { 4 }) { SinteGbCpu(img, drv, it, RadioMotor.muts, RadioMotor.solo) }
-                .also { e -> e.vista = g.titol.ifEmpty { "GBS" }; e.altra = true; e.iconaNom = e.vista })
+        for ((nomF, titolF, ids) in RomsConsoles.gbsLlista(env.ctx)) {
+            l.add(Emissora("GBS_$nomF", ids, { t("Cançó") + " " + it }, { "#$it" }, { 4 }) { val g = RomsConsoles.carregaGbs(ctxF, nomF); SinteGbCpu(g.imatge, DriverGbs(g), it, RadioMotor.muts, RadioMotor.solo) }
+                .also { e -> e.vista = titolF.ifEmpty { "GBS" }; e.altra = true; e.iconaNom = e.vista })
         }
         // PlayStation: un àlbum per disc (temes XA i pistes de CD àudio); la imatge es llegeix d'on és
         for ((clau, titol) in Ps1.llista(env.ctx)) {

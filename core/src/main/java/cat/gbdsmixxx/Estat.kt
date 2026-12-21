@@ -29,14 +29,14 @@ object Informe {
     /** Afegeix una línia al log d'importació (amb la data i la build). */
     fun linia(ctx: Context, text: String) { try { fitxer(ctx).appendText(formata(text)) } catch (e: Throwable) { } }
     /** Afegeix una línia al log de proves (amb la data i la build). */
-    fun liniaProves(ctx: Context, text: String) { try { fitxerProves(ctx).appendText(formata(text)) } catch (e: Throwable) { } }
+    @Synchronized fun liniaProves(ctx: Context, text: String) { try { fitxerProves(ctx).appendText(formata(text)) } catch (e: Throwable) { } }
     /** Marca d'un joc al log de proves: treu les línies ✓/✗ anteriors d'aquest joc i, si `text` no és null, hi afegeix la nova. Treure la marca no deixa cap rastre. */
     @Synchronized fun marca(ctx: Context, titol: String, text: String?) {
         try {
             val f = fitxerProves(ctx)
             val resta = if (f.exists()) f.readLines().filter { l -> !(l.contains("] ✓ $titol - ") || l.contains("] ✗ $titol - ") || l.contains("  ✓ $titol - ") || l.contains("  ✗ $titol - ")) } else emptyList()
-            f.writeText(resta.joinToString("") { it + "\n" })
-            if (text != null) f.appendText(formata(text))
+            // tot d'un cop i atòmic (tmp + fsync + rename): un tall a mig camí no deixa el log buit
+            RomsMusica.escriuAtomic(f, (resta.joinToString("") { it + "\n" } + (if (text != null) formata(text) else "")).toByteArray(Charsets.UTF_8))
         } catch (e: Throwable) { }
     }
     /** Afegeix al log d'importació les línies fallides d'un import. */
@@ -165,20 +165,23 @@ object App {
         AnalisiTotal.atura()                       // ni durant la importació
         missatge = t("Llegint la ROM...")
         traca?.invoke("import de ROM: " + uris.size + " fitxers")
-        Thread {
+        CuaImport.fes {
+            AnalisiTotal.atura()
             var bons = 0
             val informe = ArrayList<Pair<Boolean, String>>()
-            for (u in uris) {
-                try { ctx.contentResolver.takePersistableUriPermission(u, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (e: Throwable) { }
-                val nom = RomsMusica.nomFitxer(ctx, u) ?: u.lastPathSegment ?: "?"
-                RomsMusica.motiu = ""
-                val res = try { RomsMusica.importa(ctx, u) } catch (e: Throwable) { RomsMusica.motiu = t("No s'ha pogut llegir la ROM") + " (" + e.javaClass.simpleName + (e.message?.let { m -> ": " + m.take(120) } ?: "") + " · " + (e.stackTrace.firstOrNull { it.className.startsWith("cat.gbdsmixxx") }?.let { it.fileName + ":" + it.lineNumber } ?: "?") + ")"; null }
-                if (res != null) { bons++; informe.add(true to "$nom → $res") } else informe.add(false to "$nom: " + RomsMusica.motiu.ifEmpty { t("Format no reconegut") })
-            }
+            try { TaulesImport.enLot {
+                for (u in uris) {
+                    try { ctx.contentResolver.takePersistableUriPermission(u, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (e: Throwable) { }
+                    val nom = RomsMusica.nomFitxer(ctx, u) ?: u.lastPathSegment ?: "?"
+                    RomsMusica.motiu = ""
+                    val res = try { RomsMusica.importa(ctx, u) } catch (e: Throwable) { RomsMusica.motiu = t("No s'ha pogut llegir la ROM") + " (" + e.javaClass.simpleName + (e.message?.let { m -> ": " + m.take(120) } ?: "") + " · " + (e.stackTrace.firstOrNull { it.className.startsWith("cat.gbdsmixxx") }?.let { it.fileName + ":" + it.lineNumber } ?: "?") + ")"; null }
+                    if (res != null) { bons++; informe.add(true to "$nom → $res") } else informe.add(false to "$nom: " + RomsMusica.motiu.ifEmpty { t("Format no reconegut") })
+                }
+            } } catch (e: Throwable) { informe.add(false to t("No s'ha pogut desar la llista") + " (" + e.javaClass.simpleName + ")") }
             traca?.invoke("import de ROM fet: " + bons + "/" + uris.size)
             Informe.desaErrors(ctx, informe)
             fil.post { missatge = t("Importats:") + " $bons/${uris.size}"; Informe.linies = informe; carrega(ctx) }
-        }.also { it.isDaemon = true }.start()
+        }
     }
 
     fun importaCarpeta(ctx: Context, arrel: android.net.Uri) {
@@ -189,23 +192,24 @@ object App {
         val afegeix = ModeCarrega.afegeixCarpeta
         val dirRuta = if (afegeix != null && !ModeCarrega.antic && AccesFitxers.te(ctx)) AccesFitxers.ruta(ctx, arrel)?.takeIf { java.io.File(it).isDirectory } else null
         if (afegeix != null && dirRuta != null) {
-            Thread {
+            CuaImport.fes {
+                AnalisiTotal.atura()
                 val informe = ArrayList<Pair<Boolean, String>>()
                 val (bons, total) = try { afegeix(ctx, dirRuta, informe) { nom -> fil.post { missatge = t("Important...") + " " + nom } } }
                     catch (e: Throwable) { informe.add(false to "(carpeta) " + e.javaClass.simpleName + ": " + (e.message ?: "").take(160)); 0 to 0 }
                 Informe.desaErrors(ctx, informe)
                 fil.post { missatge = t("Importats:") + " $bons/$total"; Informe.linies = informe; carrega(ctx) }
-            }.also { it.isDaemon = true }.start()
+            }
             return
         }
-        Thread {
+        CuaImport.fes {
             val informe = ArrayList<Pair<Boolean, String>>()
             val (bons, total) = try {
                 RomsMusica.importaCarpeta(ctx, arrel, informe) { nom -> fil.post { missatge = t("Important...") + " " + nom } }
             } catch (e: Throwable) { informe.add(false to "(carpeta) " + e.javaClass.simpleName + ": " + (e.message ?: "").take(160)); 0 to 0 }
             Informe.desaErrors(ctx, informe)
             fil.post { missatge = t("Importats:") + " $bons/$total"; Informe.linies = informe; carrega(ctx) }
-        }.also { it.isDaemon = true }.start()
+        }
     }
 
     fun netejaAltres(ctx: Context) {

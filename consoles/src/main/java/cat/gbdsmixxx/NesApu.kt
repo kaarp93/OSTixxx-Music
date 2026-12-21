@@ -67,6 +67,9 @@ class NesApu(private val taux: Int, private val llegeix: (Int) -> Int) {
      */
     companion object { @Volatile var sortidaFidel = true }
     private var triUlt = 0
+    /** Cops del canal de soroll (`Sintetitzador.percussio`); el so no en depèn. */
+    private var copsSoroll = 0
+    fun percussio(): Int = (copsSoroll shl 7) or notaSoroll(RegioVideo.cpuNes() / nPer, nMode)
     /** Valor de lectura de $4015: bits dels canals amb comptador de durada (o bytes de DMC) per acabar. */
     /**
      * Nota MIDI exacta de cada canal del visualitzador (pols 1, pols 2, triangle, soroll, DMC i els 3 del VRC6), llegida dels registres: -1 si no sona o no té to (soroll, DMC).
@@ -104,7 +107,7 @@ class NesApu(private val taux: Int, private val llegeix: (Int) -> Int) {
             0x400B -> { triT = (triT and 255) or ((v and 7) shl 8); if (enabled and 4 != 0) triLen = LEN[v shr 3]; triFlag = true; actiu[2] = true; nota++ }
             0x400C -> { nHalt = v and 0x20 != 0; nCons = v and 0x10 != 0; nVol = v and 15 }
             0x400E -> { nMode = v and 0x80 != 0; nIdx = v and 15; nPer = (if (palAnt) NOISE_PAL else NOISE)[nIdx] }
-            0x400F -> { if (enabled and 8 != 0) nLen = LEN[v shr 3]; nStart = true; actiu[3] = true; nota++ }
+            0x400F -> { if (enabled and 8 != 0) nLen = LEN[v shr 3]; nStart = true; actiu[3] = true; nota++; if (nLen > 0 && (!nCons || nVol > 0)) copsSoroll++ }
             0x4010 -> { dLoop = v and 0x40 != 0; dIdx = v and 15; dRate = (if (palAnt) DMCR_PAL else DMCR)[dIdx] }
             0x4011 -> dOut = v and 0x7F
             0x4012 -> dAdr = 0xC000 + v * 64

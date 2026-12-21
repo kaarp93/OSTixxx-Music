@@ -44,6 +44,9 @@ object OscMestre {
     }
 }
 
+/** Nota de bateria General MIDI per a un cop de soroll segons el rellotge del soroll en Hz: 42 plat (agut o soroll curt, metàl·lic), 38 caixa, 36 bombo. És una tria nostra: el xip no té instruments. */
+fun notaSoroll(hz: Double, curt: Boolean): Int = if (curt || hz >= 100000.0) 42 else if (hz >= 12000.0) 38 else 36
+
 /** L'oscil·loscopi és obert i l'app és a la pantalla: només llavors els motors desen mostres per canal (si no, no costa res). */
 object Oscil { @Volatile var visible = false }
 
@@ -59,6 +62,16 @@ interface Sintetitzador {
      * -1 si el canal no sona o no té to (soroll, DMC). Retorna false si el motor no ho sap (el piano del concert les estima llavors a partir de l'ona). Es crida des de la UI.
      */
     fun notesMidi(out: FloatArray): Boolean = false
+    /**
+     * Totes les notes premudes ara mateix (acords inclosos; no les que ja s'esvaeixen), per a l'exportació MIDI: pista, nota escrita a la partitura (sense vibrato ni bend) i un número
+     * que canvia a cada nota nova. Torna false si el motor no les sap (GB i NES: només `notesMidi`). Només es llegeix: no canvia el so.
+     */
+    fun notesObertes(f: (pista: Int, nota: Int, serie: Int) -> Unit): Boolean = false
+    /**
+     * Percussió del canal de soroll (Game Boy i NES), per a l'exportació MIDI: `cops shl 7 or nota`, amb el comptador de cops disparats i la nota de bateria General MIDI de l'últim
+     * (`notaSoroll`); -1 si el motor no en té. Només es llegeix: no canvia el so.
+     */
+    val percussio: Int get() = -1
     /** Tempo actual de la cançó en negres per minut (BPM), o 0 si el motor no en té (streams, SNES) o no es pot expressar així (Game Boy). Pot canviar durant la cançó. */
     val bpm: Double get() = 0.0
     /** Posició en batecs (negres) des del principi de la cançó, amb decimals; en tornar al bucle es posa on era el cop anterior. -1 si el motor no ho sap. */

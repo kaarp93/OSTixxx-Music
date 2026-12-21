@@ -52,9 +52,16 @@ object RomsConsoles {
 
     // ---- NES Sound Format (.nsf): es copien a l'app; un àlbum per fitxer ----
     private fun dirNsf(ctx: Context) = File(dir(ctx), "nsf")
-    fun nsfLlista(ctx: Context): List<Pair<String, NsfArxiu>> = (dirNsf(ctx).listFiles { f -> f.name.endsWith(".nsf") } ?: emptyArray()).sortedBy { it.name }.mapNotNull { f ->
-        try { val n = NsfArxiu(f.readBytes()); if (n.valid) f.name to n else null } catch (e: Throwable) { null }
+    /** Fitxers .nsf importats: (fitxer, títol, cançons). Surt de l'índex (`RadioIndex`): el fitxer només es llegeix la primera vegada i en reproduir (`carregaNsf`), i no queda retingut a l'àlbum. */
+    fun nsfLlista(ctx: Context): List<Triple<String, String, List<Int>>> = (dirNsf(ctx).listFiles { f -> f.name.endsWith(".nsf") } ?: emptyArray()).sortedBy { it.name }.mapNotNull { f ->
+        val clau = "NSF_" + f.name; val segell = RomsMusica.segellFitxer(f)
+        val e = RadioIndex.get(ctx, clau, segell) ?: try {
+            val n = NsfArxiu(f.readBytes())
+            RadioIndex.Entrada(segell, if (n.valid) (1..maxOf(1, n.nCancons)).toList() else emptyList(), mapOf(0 to (if (n.valid) n.titol else ""))).also { RadioIndex.put(ctx, clau, it) }
+        } catch (x: Throwable) { null }
+        if (e == null || e.ids.isEmpty()) null else Triple(f.name, e.noms[0] ?: "", e.ids)
     }
+    fun carregaNsf(ctx: Context, nom: String): NsfArxiu = NsfArxiu(File(dirNsf(ctx), nom).readBytes())
     fun importaNsf(ctx: Context, bytes: ByteArray): Boolean {
         if (!NsfArxiu(bytes).valid) return false
         val d = dirNsf(ctx); d.mkdirs()
@@ -66,7 +73,7 @@ object RomsConsoles {
     private fun dirVgm(ctx: Context) = File(dir(ctx), "vgm")
     /** Cançons VGM importades: (fitxer, joc, cançó). */
     fun vgmLlista(ctx: Context): List<Triple<String, String, String>> = try {
-        DadesBin.taulaAmbMigracio(File(dirVgm(ctx), "index.bin"), File(dirVgm(ctx), "index.txt")).mapNotNull { p -> if (p.size >= 3) Triple(p[0], p[1], p[2]) else null }
+        TaulesImport.llegeix(File(dirVgm(ctx), "index.bin"), File(dirVgm(ctx), "index.txt")).mapNotNull { p -> if (p.size >= 3) Triple(p[0], p[1], p[2]) else null }
     } catch (e: Exception) { emptyList() }
     fun carregaVgm(ctx: Context, nom: String): ByteArray? = try { File(dirVgm(ctx), nom).readBytes() } catch (e: Exception) { null }
     fun importaVgm(ctx: Context, bytes0: ByteArray, nomOrig: String): Boolean {
@@ -80,15 +87,22 @@ object RomsConsoles {
         val d = dirVgm(ctx); d.mkdirs()
         val nom = java.security.MessageDigest.getInstance("MD5").digest(bytes).joinToString("") { "%02x".format(it) } + ".vgm"
         RomsMusica.escriuAtomic(File(d, nom), bytes)
-        DadesBin.escriuTaula(File(d, "index.bin"), (vgmLlista(ctx).filter { it.first != nom } + Triple(nom, joc, canco)).map { listOf(it.first, it.second, it.third) })
+        TaulesImport.posa(File(d, "index.bin"), File(d, "index.txt"), listOf(nom, joc, canco))
         return true
     }
 
     // ---- Game Boy Sound (.gbs): es copien a l'app (musica/gbs/<hash>.gbs); un àlbum per fitxer ----
     private fun dirGbs(ctx: Context) = File(dir(ctx), "gbs")
-    fun gbsLlista(ctx: Context): List<Pair<String, GbsArxiu>> = (dirGbs(ctx).listFiles { f -> f.name.endsWith(".gbs") } ?: emptyArray()).sortedBy { it.name }.mapNotNull { f ->
-        try { val g = GbsArxiu(f.readBytes()); if (g.valid) f.name to g else null } catch (e: Throwable) { null }
+    /** Fitxers .gbs importats: (fitxer, títol, cançons). Surt de l'índex (`RadioIndex`): el fitxer només es llegeix la primera vegada i en reproduir (`carregaGbs`), i no queda retingut a l'àlbum. */
+    fun gbsLlista(ctx: Context): List<Triple<String, String, List<Int>>> = (dirGbs(ctx).listFiles { f -> f.name.endsWith(".gbs") } ?: emptyArray()).sortedBy { it.name }.mapNotNull { f ->
+        val clau = "GBS_" + f.name; val segell = RomsMusica.segellFitxer(f)
+        val e = RadioIndex.get(ctx, clau, segell) ?: try {
+            val n = GbsArxiu(f.readBytes())
+            RadioIndex.Entrada(segell, if (n.valid) (1..maxOf(1, n.nCancons)).toList() else emptyList(), mapOf(0 to (if (n.valid) n.titol else ""))).also { RadioIndex.put(ctx, clau, it) }
+        } catch (x: Throwable) { null }
+        if (e == null || e.ids.isEmpty()) null else Triple(f.name, e.noms[0] ?: "", e.ids)
     }
+    fun carregaGbs(ctx: Context, nom: String): GbsArxiu = GbsArxiu(File(dirGbs(ctx), nom).readBytes())
     fun importaGbs(ctx: Context, bytes: ByteArray): Boolean {
         if (!GbsArxiu(bytes).valid) return false
         val d = dirGbs(ctx); d.mkdirs()
@@ -100,7 +114,7 @@ object RomsConsoles {
     private fun dirSpc(ctx: Context) = File(dir(ctx), "spc")
     /** Cançons SPC importades: (fitxer, joc, cançó). */
     fun spcLlista(ctx: Context): List<Triple<String, String, String>> = try {
-        DadesBin.taulaAmbMigracio(File(dirSpc(ctx), "index.bin"), File(dirSpc(ctx), "index.txt")).mapNotNull { p -> if (p.size >= 3) Triple(p[0], p[1], p[2]) else null }
+        TaulesImport.llegeix(File(dirSpc(ctx), "index.bin"), File(dirSpc(ctx), "index.txt")).mapNotNull { p -> if (p.size >= 3) Triple(p[0], p[1], p[2]) else null }
     } catch (e: Exception) { emptyList() }
     fun carregaSpc(ctx: Context, nom: String): ByteArray? = try { File(dirSpc(ctx), nom).readBytes() } catch (e: Exception) { null }
     /** Importa un .spc des de bytes (ja llegits): retorna false si no és un SPC. */
@@ -112,8 +126,7 @@ object RomsConsoles {
         val d = dirSpc(ctx); d.mkdirs()
         val nom = java.security.MessageDigest.getInstance("MD5").digest(bytes).joinToString("") { "%02x".format(it) } + ".spc"
         RomsMusica.escriuAtomic(File(d, nom), bytes)
-        val llista = spcLlista(ctx).filter { it.first != nom } + Triple(nom, joc, canco)
-        DadesBin.escriuTaula(File(d, "index.bin"), llista.map { listOf(it.first, it.second, it.third) })
+        TaulesImport.posa(File(d, "index.bin"), File(d, "index.txt"), listOf(nom, joc, canco))
         return true
     }
 
@@ -336,10 +349,12 @@ object RomsConsoles {
         // els fitxers ja importats es marquen com a vistos per lots (abans: l'índex sencer es reescrivia, amb .bak i fsync, després de CADA fitxer). Si l'app mor a mig lot,
         // només es tornen a importar els d'aquell lot (els GBA/DS/NSF/VGM/GBS/SPC es desen pel codi o pel hash: no es dupliquen)
         val lot = ArrayList<java.io.File>()
-        fun desaLot() { if (lot.isNotEmpty()) { val l = lot.toList(); lot.clear(); ambIndex(ctx) { g -> for (x in l) g.marcaVist(x) } } }
-        try {
+        fun desaLot() { if (lot.isNotEmpty()) { TaulesImport.desa(); val l = lot.toList(); lot.clear(); ambIndex(ctx) { g -> for (x in l) g.marcaVist(x) } } }
+        var jaHiEren = 0
+        TaulesImport.enLot { try {
             for (f in rv.altres) {
                 progres(f.name)
+                if (f.extension.lowercase() == "gba" && RomsMusica.gbaJaHiEs(ctx, f) != null) { jaHiEren++; lot.add(f); if (lot.size >= 25) desaLot(); continue }
                 RomsMusica.motiu = ""
                 val res = try { RomsMusica.importa(ctx, android.net.Uri.fromFile(f)) } catch (e: Throwable) { null }
                 if (res != null) bons++
@@ -347,8 +362,8 @@ object RomsConsoles {
                 lot.add(f)
                 if (lot.size >= 25) desaLot()
             }
-        } finally { desaLot() }
-        return bons to (rv.afegides.size + rv.duplicades + rv.altres.size)
+        } finally { desaLot() } }
+        return bons to (rv.afegides.size + rv.duplicades + rv.altres.size - jaHiEren)
     }
 
     /**

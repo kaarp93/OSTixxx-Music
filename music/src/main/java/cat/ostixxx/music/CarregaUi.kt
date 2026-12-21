@@ -55,7 +55,8 @@ internal fun feina(ctx: Context, refer: Boolean) {
     val fil = android.os.Handler(android.os.Looper.getMainLooper())
     cat.gbdsmixxx.AnalisiTotal.atura()
     App.missatge = if (refer) t("Refent la biblioteca...") else t("Revisant les carpetes")
-    Thread {
+    cat.gbdsmixxx.CuaImport.fes {
+        cat.gbdsmixxx.AnalisiTotal.atura()
         val informe = ArrayList<Pair<Boolean, String>>()
         val (bons, total) = try {
             if (refer) RomsConsoles.referBiblioteca(app, informe) { nom -> fil.post { App.missatge = nom } }
@@ -63,5 +64,5 @@ internal fun feina(ctx: Context, refer: Boolean) {
         } catch (e: Throwable) { informe.add(false to e.javaClass.simpleName + ": " + (e.message ?: "").take(160)); 0 to 0 }
         Informe.desaErrors(app, informe)
         fil.post { App.missatge = t("Importats:") + " $bons/$total"; Informe.linies = informe; App.carrega(app) }
-    }.also { it.isDaemon = true }.start()
+    }
 }

@@ -65,10 +65,12 @@ object Drivers {
         val vells = carpeta(ctx).listFiles { f -> f.isFile && f.name.endsWith(".txt") }?.sortedBy { it.name } ?: return null
         if (vells.isEmpty()) return null
         val actual = DriversBin.obreFitxer(fitxerImportats(ctx))
-        val r = DriversImport.importa(null, actual, vells.map { try { DriversDef.text(it.readBytes()) } catch (e: Throwable) { "" } })
-        r.paquet?.let { DriversBin.desa(fitxerImportats(ctx), it) }
-        for (f in vells) f.delete()
-        traca("drivers: migrats " + vells.size + " TXT a binari (" + r.llegits + " drivers, " + r.errors.size + " línies no llegides)")
+        // només s'esborren els que s'han llegit i s'han pogut desar; els altres es queden i es tornen a provar la propera vegada
+        val llegits = vells.mapNotNull { f -> try { f to DriversDef.text(f.readBytes()) } catch (e: Throwable) { traca("drivers: no s'ha pogut llegir " + f.name + " (" + e.javaClass.simpleName + ")"); null } }
+        val r = DriversImport.importa(null, actual, llegits.map { it.second })
+        try { r.paquet?.let { DriversBin.desa(fitxerImportats(ctx), it) } } catch (e: Throwable) { traca("drivers: no s'ha pogut desar la migració (" + e.javaClass.simpleName + ")"); return actual }
+        for ((f, _) in llegits) f.delete()
+        traca("drivers: migrats " + llegits.size + "/" + vells.size + " TXT a binari (" + r.llegits + " drivers, " + r.errors.size + " línies no llegides)")
         return DriversBin.obreFitxer(fitxerImportats(ctx))
     }
 
@@ -78,7 +80,7 @@ object Drivers {
         val app = ctx.applicationContext
         if (fitxerTraca == null) iniciaTraca(app)
         App.missatge = t("Llegint els drivers...")
-        Thread {
+        cat.gbdsmixxx.CuaImport.fes {
             val linies = ArrayList<Pair<Boolean, String>>()
             var resum: String
             var refa = false
@@ -109,7 +111,7 @@ object Drivers {
                 android.widget.Toast.makeText(app, fi, android.widget.Toast.LENGTH_LONG).show()
                 if (refaBib) { traca("refà la biblioteca"); App.carrega(app) }
             }
-        }.also { it.isDaemon = true }.start()
+        }
     }
 
     /** Secció «DRVI» de la còpia `.ostx`: el paquet `importats.bin` tal qual (null si no n'hi ha cap de vàlid). */

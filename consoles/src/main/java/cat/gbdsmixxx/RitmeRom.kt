@@ -9,7 +9,9 @@ import kotlin.math.sqrt
  * Resultat d'analitzar una cançó d'un driver de ROM (GB, NES, SNES): el pols (període `t` en fotogrames del driver i `fase` = fotograma del batec 0), el bucle (`ini` i `llarg`
  * en fotogrames; `llarg` 0 = no s'ha trobat), si la cançó s'acaba sola (`fi` = fotograma de l'última nota; `acaba` = després d'ella hi ha hagut més de 8 s de silenci i no hi ha bucle) i l'histograma de les 12 notes. Tot són deduccions heurístiques.
  */
-class AnalisiRitme(val t: Double, val fase: Double, val ini: Double, val llarg: Double, val fi: Int, val hist: DoubleArray?, val acaba: Boolean = false) {
+class AnalisiRitme(val t: Double, val fase: Double, val ini: Double, val llarg: Double, val fi: Int, val hist: DoubleArray?, val acaba: Boolean = false,
+    /** L'anàlisi s'ha tallat per falta de temps sense trobar bucle ni final: es torna a provar, amb més temps, la propera vegada que s'obre l'app i es toca la cançó. */
+    val parcial: Boolean = false) {
     val tePols get() = t > 0.0
     val teBucle get() = llarg > 0.0
     companion object { val BUIDA = AnalisiRitme(0.0, 0.0, 0.0, 0.0, -1, null) }
@@ -60,6 +62,7 @@ object RitmeRom {
         java.io.DataOutputStream(bo).use { d ->
             d.writeUTF(VERSIO); d.writeUTF(clau); d.writeDouble(a.t); d.writeDouble(a.fase); d.writeDouble(a.ini); d.writeDouble(a.llarg); d.writeInt(a.fi); d.writeBoolean(a.acaba)
             val h = a.hist; d.writeInt(h?.size ?: -1); if (h != null) for (x in h) d.writeDouble(x)
+            d.writeBoolean(a.parcial)
         }
         return bo.toByteArray()
     }
@@ -72,51 +75,24 @@ object RitmeRom {
     private fun esperaCarrega(ms: Long) { if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) return; if (iniciat && llest.count > 0L) try { llest.await(ms, java.util.concurrent.TimeUnit.MILLISECONDS) } catch (e: Throwable) { } }
     private fun carregaAra(dir: java.io.File) {
         val d = Diari(java.io.File(dir, "ritme_cau2.bin"), MAGIC, 1)
-        var regs = 0
+        var regs = 0; val carregades = LinkedHashMap<String, AnalisiRitme>()
         d.llegeix { b ->
             regs++
             val i = java.io.DataInputStream(java.io.ByteArrayInputStream(b))
             if (i.readUTF() == VERSIO) {
                 val clau = i.readUTF(); val t = i.readDouble(); val fase = i.readDouble(); val ini = i.readDouble(); val llarg = i.readDouble(); val fi = i.readInt(); val acaba = i.readBoolean()
                 val n = i.readInt(); val hist = if (n < 0) null else DoubleArray(n) { i.readDouble() }
-                cau.putIfAbsent(clau, lazyOf(AnalisiRitme(t, fase, ini, llarg, fi, hist, acaba)))
+                // registres d'abans de la marca «parcial»: si no tenen ni bucle ni final, no se sap si es van tallar per temps i es tornen a provar un cop
+                val parcial = if (i.available() > 0) i.readBoolean() else llarg <= 0.0 && !acaba
+                // l'últim registre d'una clau és el bo (una anàlisi repetida substitueix la parcial); les claus d'abans del CRC32 (P9) no es reconeixen: es descarten en compactar
+                if (clau.startsWith(PREFIX)) carregades[clau] = AnalisiRitme(t, fase, ini, llarg, fi, hist, acaba, parcial)
             }
         }
+        for ((k, a) in carregades) cau.putIfAbsent(k, lazyOf(a))
         diari = d
         buidaPendents(d)
-        // el binari v1 d'abans (sense CRC per registre): es passa al diari i es reanomena
-        val v1 = java.io.File(dir, "ritme_cau.bin")
-        if (v1.exists()) {
-            try {
-                val bytes = v1.readBytes(); val bi = java.io.ByteArrayInputStream(bytes); val i = java.io.DataInputStream(bi)
-                if (try { i.readUTF() == VERSIO } catch (e: Throwable) { false }) {
-                    try {
-                        while (bi.available() > 0) {
-                            val clau = i.readUTF(); val t = i.readDouble(); val fase = i.readDouble(); val ini = i.readDouble(); val llarg = i.readDouble(); val fi = i.readInt(); val acaba = i.readBoolean()
-                            val n = i.readInt(); if (n > 4096) break
-                            val hist = if (n < 0) null else DoubleArray(n) { i.readDouble() }
-                            val a = AnalisiRitme(t, fase, ini, llarg, fi, hist, acaba)
-                            if (cau.putIfAbsent(clau, lazyOf(a)) == null) d.afegeix(registre(clau, a))
-                        }
-                    } catch (e: Throwable) { }          // registre tallat al final: es descarta
-                }
-                v1.renameTo(java.io.File(dir, "ritme_cau.bin.migrat"))
-            } catch (e: Throwable) { }
-        }
-        // el fitxer de text més antic
-        val vell = java.io.File(dir, "ritme_cau.txt")
-        if (vell.exists()) {
-            try {
-                val ls = vell.readLines()
-                if (ls.firstOrNull() == VERSIO) for (l in ls.drop(1)) {
-                    val c = l.split('\t'); if (c.size < 8 || cau.containsKey(c[0])) continue
-                    val hist = if (c[7] == "-") null else c[7].split(',').map { it.toDouble() }.toDoubleArray()
-                    val a = AnalisiRitme(c[1].toDouble(), c[2].toDouble(), c[3].toDouble(), c[4].toDouble(), c[5].toInt(), hist, c[6] == "1")
-                    if (cau.putIfAbsent(c[0], lazyOf(a)) == null) d.afegeix(registre(c[0], a))
-                }
-            } catch (e: Throwable) { }
-            vell.renameTo(java.io.File(dir, "ritme_cau.txt.migrat"))
-        }
+        // els fitxers més antics (`ritme_cau.bin`, `ritme_cau.txt`) porten la clau d'abans del CRC32 i ja no serveixen: es reanomenen
+        for (n in listOf("ritme_cau.bin", "ritme_cau.txt")) { val v = java.io.File(dir, n); if (v.exists()) v.renameTo(java.io.File(dir, "$n.migrat")) }
         // compactació: si hi ha molts registres repetits o d'una altra versió, es reescriu (atòmic, amb .bak) només amb els vius
         if (regs > cau.size + 200) {
             val vius = cau.entries.mapNotNull { (k, l) -> if (l.isInitialized()) registre(k, l.value) else null }
@@ -133,7 +109,10 @@ object RitmeRom {
         try { d.afegeix(registre(clau, a)) } catch (e: Throwable) { }
     }
     /** Desa l'anàlisi d'una cançó feta mentre sonava (SNES: bucle o final confirmats) si encara no n'hi ha cap a la memòria cau; així la propera vegada ja hi és. */
-    fun guardaSiFalta(clau: String, a: AnalisiRitme) { if (cau.putIfAbsent(clau, lazyOf(a)) == null) desa(clau, a) }
+    fun guardaSiFalta(clau: String, a: AnalisiRitme) {
+        val nova = lazyOf(a); val ja = cau.putIfAbsent(clau, nova)
+        if (ja == null || (ja.isInitialized() && ja.value.parcial && !a.parcial && cau.replace(clau, ja, nova))) desa(clau, a)
+    }
     /** Quantes cançons tenen l'anàlisi feta (memòria cau). */
     fun fetes(): Int = cau.size
     const val BPM_MIN = 80.0
@@ -165,20 +144,28 @@ object RitmeRom {
     /** L'anàlisi d'una clau si ja és feta (no la calcula mai: es pot cridar des de la UI o el fil d'àudio). */
     fun cauOpt(clau: String): AnalisiRitme? { val l = cau[clau]; return if (l != null && l.isInitialized()) l.value else null }
 
-    /** Anàlisi memoritzada (una sola vegada per clau = ROM + cançó); si falla, queda sense dades. */
+    /** Claus que ja s'han calculat o repetit en aquesta execució: una anàlisi parcial no es repeteix fins que es torna a obrir l'app. */
+    private val provades = ConcurrentHashMap.newKeySet<String>()
+    /** Quantes vegades més de temps té l'anàlisi que corre en aquest fil (`analitza`): 10 en repetir-ne una de parcial. */
+    private val mesTemps = ThreadLocal<Long>()
+
+    private fun calculaAra(clau: String, calcula: () -> AnalisiRitme): AnalisiRitme {
+        provades.add(clau); FilsVius.analisi.incrementAndGet()
+        return try { calcula().also { desa(clau, it) } } catch (e: Throwable) { AnalisiRitme.BUIDA } finally { FilsVius.analisi.decrementAndGet() }
+    }
+    /** Anàlisi memoritzada (una sola vegada per clau = ROM + cançó); si falla, queda sense dades. Si la desada és parcial (tallada per temps), es repeteix un cop per execució amb 10 vegades més temps. */
     fun obte(clau: String, calcula: () -> AnalisiRitme): AnalisiRitme {
         if (!cau.containsKey(clau)) esperaCarrega(5000)          // la memòria cau del disc encara s'està llegint: s'espera una mica abans de calcular-la de nou
-        return cau.computeIfAbsent(clau) { lazy(LazyThreadSafetyMode.SYNCHRONIZED) { FilsVius.analisi.incrementAndGet(); try { calcula().also { desa(clau, it) } } catch (e: Throwable) { AnalisiRitme.BUIDA } finally { FilsVius.analisi.decrementAndGet() } } }.value
+        val l = cau.computeIfAbsent(clau) { lazy(LazyThreadSafetyMode.SYNCHRONIZED) { calculaAra(clau, calcula) } }
+        val a = l.value
+        if (!a.parcial || !provades.add(clau)) return a
+        val nova = lazy(LazyThreadSafetyMode.SYNCHRONIZED) { mesTemps.set(10L); try { calculaAra(clau, calcula).let { if (it === AnalisiRitme.BUIDA) a else it } } finally { mesTemps.remove() } }
+        return nova.value.also { cau[clau] = nova }          // mentre es repeteix, qui llegeix (`cauOpt`) encara veu la parcial
     }
 
-    /** Clau curta d'una ROM: mida i hash d'un mostreig (no es llegeix tota). */
-    fun clauRom(rom: ByteArray): String {
-        var h = 1125899906842597L
-        val pas = maxOf(1, rom.size / 65536)
-        var i = 0
-        while (i < rom.size) { h = h * 31 + rom[i]; i += pas }
-        return rom.size.toString() + ":" + java.lang.Long.toHexString(h)
-    }
+    private const val PREFIX = "C"
+    /** Clau d'una ROM a la memòria cau: CRC32 sencer i mida (abans, un hash d'un byte de cada `mida / 65536`: dues revisions podien compartir clau). */
+    fun clauRom(rom: ByteArray): String = PREFIX + "%08X".format(crcDe(rom)) + ":" + rom.size
 
     /** To MIDI d'una freqüència en Hz. */
     fun midi(hz: Double) = if (hz > 0.0) 69.0 + 12.0 * ln(hz / 440.0) / ln(2.0) else Double.NaN
@@ -187,10 +174,11 @@ object RitmeRom {
     fun fases(fps: Double): IntArray = intArrayOf((20 * fps).toInt(), (40 * fps).toInt(), (80 * fps).toInt(), (160 * fps).toInt(), (240 * fps).toInt())
 
     /**
-     * Fa córrer `pas(f)` (un fotograma del driver, amb `reg.fot` posat) per etapes fins que es troba el bucle, la cançó acaba o s'esgota el temps (`msMax`), i en treu
+     * Fa córrer `pas(f)` (un fotograma del driver, amb `reg.fot` posat) per etapes fins que es troba el bucle, la cançó acaba o s'esgota el temps (`ms`), i en treu
      * el pols, el bucle i l'histograma. `fps` són els fotogrames de driver per segon.
      */
-    fun analitza(reg: RegSo, fps: Double, msMax: Long, pas: (Int) -> Unit): AnalisiRitme {
+    fun analitza(reg: RegSo, fps: Double, ms: Long, pas: (Int) -> Unit): AnalisiRitme {
+        val msMax = ms * (mesTemps.get() ?: 1L); var tallada = false
         val t0 = System.currentTimeMillis()
         val etapes = fases(fps)
         var f = 0
@@ -201,17 +189,19 @@ object RitmeRom {
             val fins = minOf(lim, reg.maxFots)
             while (f < fins) {
                 reg.fot = f; pas(f); f++
-                if (e > 0 && f % 120 == 0 && System.currentTimeMillis() - t0 > msMax) break      // sense temps: es queda amb el que hi ha (mai abans de la primera etapa)
+                if (e > 0 && f % 120 == 0 && System.currentTimeMillis() - t0 > msMax) { tallada = true; break }      // sense temps: es queda amb el que hi ha (mai abans de la primera etapa)
             }
             val ant = res
             res = resultat(reg, f, fps, pols)
             if (pols == null && res.tePols) pols = doubleArrayOf(res.t, res.fase)
             // un bucle només es dóna per bo si l'etapa següent el confirma (si no, un tros repetit al final de la finestra podria passar per bucle)
             confirmat = res.teBucle && ant != null && ant.teBucle && abs(ant.ini - res.ini) <= 3.0 && abs(ant.llarg - res.llarg) <= 3.0
-            if (confirmat || (res.fi >= 0 && f - res.fi > (8 * fps).toInt()) || System.currentTimeMillis() - t0 > msMax || f >= reg.maxFots || f < lim) break
+            if (confirmat || (res.fi >= 0 && f - res.fi > (8 * fps).toInt()) || f >= reg.maxFots) break
+            if (System.currentTimeMillis() - t0 > msMax || f < lim) { tallada = tallada || e < etapes.size - 1; break }
         }
         val r = res ?: return AnalisiRitme.BUIDA
-        return if (r.teBucle && !confirmat) AnalisiRitme(r.t, r.fase, 0.0, 0.0, r.fi, r.hist, false) else r
+        val parcial = tallada && !confirmat && !r.acaba
+        return if ((r.teBucle && !confirmat) || parcial) AnalisiRitme(r.t, r.fase, 0.0, 0.0, r.fi, r.hist, false, parcial) else r
     }
 
     private fun resultat(reg: RegSo, n: Int, fps: Double, polsFix: DoubleArray?): AnalisiRitme {

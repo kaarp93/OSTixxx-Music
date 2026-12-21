@@ -1,5 +1,11 @@
 package cat.gbdsmixxx
 
+/** Els JSON de noms dels assets, llegits i analitzats un sol cop (abans, a cada reconstrucció de la biblioteca). Només es llegeixen: ningú no els ha de modificar. */
+object JsonAssets {
+    private val m = java.util.concurrent.ConcurrentHashMap<String, org.json.JSONObject>()
+    fun de(ctx: android.content.Context, nom: String): org.json.JSONObject = m[nom] ?: org.json.JSONObject(ctx.assets.open(nom).bufferedReader().use { it.readText() }).also { m[nom] = it }
+}
+
 /** Totes les cançons que es poden reproduir (jocs de GBA i DS importats, i llistes de l'usuari): emissores, noms, tipus i icones. Sense interfície. */
 class Biblioteca(val env: Env) {
     init { RadioFreq.taux = env.int("radio_freq", 32768).takeIf { it in RadioFreq.OPCIONS } ?: 32768 }
@@ -7,23 +13,23 @@ class Biblioteca(val env: Env) {
 
     // Noms de llocs i de temes de mirada de Diamant (assets/radio_noms.json) i noms de cançons de GBA (assets/gba_noms.json)
     private val noms: Pair<Map<String, String>, Map<String, String>> = try {
-        val j = org.json.JSONObject(env.ctx.assets.open("radio_noms.json").bufferedReader().readText())
+        val j = JsonAssets.de(env.ctx, "radio_noms.json")
         fun mapa(o: org.json.JSONObject) = o.keys().asSequence().associateWith { o.getString(it) }
         Pair(mapa(j.getJSONObject("lloc")), mapa(j.getJSONObject("mirada")))
     } catch (e: Exception) { Pair(emptyMap(), emptyMap()) }
     private val gbaNoms: Map<String, Map<Int, String>> = try {
-        val j = org.json.JSONObject(env.ctx.assets.open("gba_noms.json").bufferedReader().readText())
+        val j = JsonAssets.de(env.ctx, "gba_noms.json")
         j.keys().asSequence().associateWith { k -> val o = j.getJSONObject(k); o.keys().asSequence().associate { it.toInt() to o.getString(it) } }
     } catch (e: Exception) { emptyMap() }
 
     // Noms de lloc de HeartGold/SoulSilver (assets/hgss_noms.json, del decomp): SEQ_GS_* -> {d: lloc de dia, n: lloc de nit}
     private val hgNoms: Map<String, String> = try {
-        val j = org.json.JSONObject(env.ctx.assets.open("hgss_noms.json").bufferedReader().readText())
+        val j = JsonAssets.de(env.ctx, "hgss_noms.json")
         j.keys().asSequence().associateWith { k -> val o = j.getJSONObject(k); o.optString("d", o.optString("n")) }
     } catch (e: Exception) { emptyMap() }
 
     // Títols de les cançons en català, anglès i castellà (assets/radio_titols.json: {secció: {codi: [ca, en, es]}}, escrits per l'autor)
-    private val titols: org.json.JSONObject? = try { org.json.JSONObject(env.ctx.assets.open("radio_titols.json").bufferedReader().readText()) } catch (e: Exception) { null }
+    private val titols: org.json.JSONObject? = try { JsonAssets.de(env.ctx, "radio_titols.json") } catch (e: Exception) { null }
     fun titol(sec: String, codi: String, per: String): String {
         val a = titols?.optJSONObject(sec)?.optJSONArray(codi) ?: return per
         val v = a.optString(when (I18n.actual) { "ca" -> 0; "es" -> 2; else -> 1 }, "")
@@ -31,7 +37,7 @@ class Biblioteca(val env: Env) {
     }
 
     // Tipus de cançó (0 combat, 1 rutes/coves/masmorres, 2 entrenadors, 3 ciutats, 4 altres): assets/radio_cat.json, de eines/dades/radio_cat.py
-    private val cats: org.json.JSONObject? = try { org.json.JSONObject(env.ctx.assets.open("radio_cat.json").bufferedReader().readText()) } catch (e: Exception) { null }
+    private val cats: org.json.JSONObject? = try { JsonAssets.de(env.ctx, "radio_cat.json") } catch (e: Exception) { null }
     fun catDe(sec: String, codi: String): Int {
         val v = cats?.optJSONObject(sec)?.optInt(codi, -1) ?: -1
         return if (v >= 0) v else catGenerica(codi)

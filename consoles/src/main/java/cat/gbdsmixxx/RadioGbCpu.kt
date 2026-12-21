@@ -31,6 +31,7 @@ abstract class SinteGbBase(protected val rom: ByteArray, fps0: Double, protected
     /** Oscil·loscopi per canal (P1, P2, ona i soroll): mostres de la sortida de cada canal de l'APU, a ~8 kHz. */
     override val oscil = OscDades(listOf("P1", "P2", "WV", "NO"))
     override fun notesMidi(out: FloatArray): Boolean { gb.notesMidi(out, 0); return true }          // notes exactes dels registres
+    override val percussio: Int get() = gb.percussio()
     private val oscV = FloatArray(4); private var oscN = 0
     /** Pols, bucle i durada de la cançó (de l'anàlisi en silenci o de la partitura). */
     abstract val an: AnalisiRitme
