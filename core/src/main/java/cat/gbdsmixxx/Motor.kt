@@ -95,6 +95,8 @@ interface Sintetitzador {
     val oscil: OscDades? get() = null
     /** Perfil de cada pista, omplert per `analitza` (null si el motor no ho sap): per saber quin canal és bateria, baix, melodia... */
     val perfils: Array<PerfilPista?>? get() = null
+    /** Si el motor sap de debò on fa el bucle i en comptarà les voltes (exportació WAV: si no, es grava un temps fix). */
+    val bucleSabut: Boolean get() = teBucle == true
     /** Si la cançó fa bucle, quan el motor ho sap sense fer-la córrer (streams); null si cal analitzar-la (`analitza` i mirar `voltes`). */
     val teBucle: Boolean? get() = null
     /** Posició més alta a què ha arribat la cançó, en batecs (el final del bucle si en té); -1 si el motor no ho sap. */
@@ -379,7 +381,7 @@ object RadioMotor {
 
     // ---- Controls multimèdia (notificació, pantalla de bloqueig, auriculars): pausa, següent i anterior ----
     /** Llista que es reprodueix (la de la categoria on s'ha donat al play): permet saltar de cançó encara que la pantalla de la ràdio no sigui oberta. */
-    class Llista(val ids: List<Int>, val crea: (Int) -> Sintetitzador, val etiqueta: (Int) -> String)
+    class Llista(val ids: List<Int>, val crea: (Int) -> Sintetitzador, val etiqueta: (Int) -> String, val joc: String = "")
     @Volatile var llista: Llista? = null
     @Volatile var pos = -1
     @Volatile var pausat = false
@@ -391,10 +393,26 @@ object RadioMotor {
     /** Volum de sortida (0..1) de l'AudioTrack: el servei l'abaixa quan una altra app demana el focus d'àudio amb «duck» (un avís, el GPS) i el torna a 1 en recuperar-lo. No toca les mostres. */
     @Volatile var volum = 1f
 
-    fun pausa() { if (sonant && !pausat) { pausat = true; alCanviar?.invoke() } }
+    /** Avís que ha començat una cançó, una pausa, una represa o l'aturada (el giny i la sessió desada hi escolten); es crida en el fil que ho ha fet i ha de tornar de pressa. */
+    @Volatile var alEstat: (() -> Unit)? = null
+    private fun avisa() { try { alEstat?.invoke() } catch (e: Throwable) { } }
+
+    // ---- Temporitzador per dormir i fos entre cançons ----
+    /** Moment (`SystemClock.elapsedRealtime`) en què la música s'ha d'aturar; 0 = sense temporitzador. */
+    @Volatile var dormAl = 0L
+    /** Atura en acabar la cançó que sona. */
+    @Volatile var dormFinal = false
+    /** Segons de la baixada de volum abans d'aturar-se pel temporitzador. */
+    const val DORM_FOS = 10
+    /** Segons de fos encreuat amb la cançó següent quan es passa sola (0 = desactivat). Saltar a mà talla al moment, com sempre. */
+    @Volatile var fosa = 0
+    private fun ara() = android.os.SystemClock.elapsedRealtime()
+
+    fun pausa() { if (sonant && !pausat) { pausat = true; alCanviar?.invoke(); avisa() } }
     fun represa() {
         if (!(sonant && pausat)) return
-        pausat = false; desperta()
+        if (dormAl in 1..ara()) dormAl = 0L          // el temporitzador ha vençut en pausa: ja estava en silenci, no s'ha d'aturar en reprendre
+        pausat = false; desperta(); avisa()
         val c = alCanviar
         if (c != null) c()
         else ctxApp?.let { ctx ->          // Android havia aturat el servei en pausa (ja no era en primer pla): es torna a arrencar perquè soni amb la pantalla apagada
@@ -404,13 +422,20 @@ object RadioMotor {
     /** El fil d'àudio en pausa dorm en aquest objecte (abans es despertava cada 40 ms per mirar si calia tornar): el desperten la represa, el canvi de cançó i un canvi de driver preparat. */
     private val despertador = Object()
     private fun desperta() { synchronized(despertador) { despertador.notifyAll() } }
-    fun salta(d: Int) {
+    fun salta(d: Int) = salta(d, 0)
+    private fun salta(d0: Int, entrada: Int) {
         val l = llista ?: return; val ctx = ctxApp ?: return
-        if (!sonant || l.ids.isEmpty()) return
+        if (!sonant) return
+        var d = d0
+        // la cua feta a mà passa davant; la de l'àlbum o la llista es queda on era
+        if (d == 1) while (true) { val k = Cua.pren() ?: break; if (Reprod.deLaCua(ctx, k, entrada)) return }
+        if (l.ids.isEmpty()) return
+        if (Cua.sona) { Cua.sona = false; if (d == -1) d = 0 }          // «Anterior» des d'una cançó de la cua: la de l'àlbum o la llista
         pos = (pos + d + l.ids.size) % l.ids.size
         val id = l.ids[pos]
+        if (l.joc.isNotEmpty()) Reprod.joc = l.joc
         seqActual = id; versioExt++            // primer la cançó i després l'avís: si no, la pantalla (fil principal) podia llegir la cançó vella en canvis automàtics (fil d'àudio) i quedar-s'hi
-        inicia(id, ctx, l.etiqueta(id)) { l.crea(id) }
+        inicia(id, ctx, l.etiqueta(id), entrada) { l.crea(id) }
     }
 
     fun carrega(ctx: Context): Sdat? {
@@ -479,8 +504,9 @@ object RadioMotor {
         while (generacio == gen && s.batec in 0.0..objectiu && n < max) { s.renderitza(tmp, 512); n++ }
         return n * 512L
     }
-    fun inicia(seq: Int, ctx: Context, titol: String, crea: () -> Sintetitzador) {
-        try { App.bib?.let { b -> b.emissores.firstOrNull { it.nom == Reprod.joc }?.let { e -> val k = b.clauDe(e, seq); Comptes.suma(k)
+    fun inicia(seq: Int, ctx: Context, titol: String, entrada: Int = 0, crea: () -> Sintetitzador) {
+        var clauSo = ""
+        try { App.bib?.let { b -> b.emissores.firstOrNull { it.nom == Reprod.joc }?.let { e -> val k = b.clauDe(e, seq); clauSo = k; Comptes.suma(k)
             // la portada (notificació, pantalla de bloqueig) és la del joc d'on surt la cançó, també quan sona des d'una llista
             if (e.esLlista) b.perNom(RadioDades.emissoraDe(k))?.let { g -> portadaNom = Portades.nomArt(g); icona = Portades.pixels(ctx, g) }
             // efectes: reverb i chorus de la consola d'on surt la cançó (també des d'una llista)
@@ -493,8 +519,9 @@ object RadioMotor {
         seqActual = seq; sonant = true; error = null
         pendent = null; preparant = null; substitut = null; senseEfectes = false; mostresAra = 0L
         val gen = ++generacio
+        avisa()
         Thread {
-            var at: AudioTrack? = null
+            var at: AudioTrack? = null; var escoltades = 0L; var taux = 0
             var cad: CadenaEfectes? = null
             val vius = FilsVius.entraAudio()
             // 1 = aquest; 2 = el de la cançó d'abans encara tancant-se (normal un moment); més vol dir que se'n queden de penjats
@@ -506,7 +533,7 @@ object RadioMotor {
                 val dtCrea = (System.nanoTime() - t0) / 1000000
                 if (dtCrea > 2000) Informe.liniaProves(ctx.applicationContext, "[lent] «$titol»: la creació del so ha trigat $dtCrea ms")
                 var lentsRender = 0; var maxRender = 0L
-                sinte = si
+                sinte = si; taux = si.taux
                 val min = AudioTrack.getMinBufferSize(si.taux, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_16BIT)
                 at = AudioTrack.Builder()
                     .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
@@ -522,7 +549,9 @@ object RadioMotor {
                 // mode comparació: búfers del fos encreuat (sintetitzador nou) i del bypass d'efectes (so sec retardat com el limitador)
                 val bufNou = ShortArray(1024); val sec = ShortArray(1024); var gFx = 1f
                 val retSec = RetardSec()
-                val fadeTotal = 4L * si.taux; var fade = 0L; var enFade = false          // fade out de 4 s abans de la cançó següent
+                var fadeTotal = 4L * si.taux; var fade = 0L; var enFade = false          // fade out de 4 s abans de la cançó següent
+                var dormint = false                                                     // el fos és el del temporitzador: en acabar, s'atura tot
+                val entradaT = entrada.toLong() * si.taux; var entrades = 0L              // fos encreuat: aquesta cançó entra mentre l'anterior se'n va
                 while (generacio == gen && sonant) {
                     // canvi de driver en pausa: es pren sense fos (no sona res)
                     val pvist = pendent
@@ -618,17 +647,33 @@ object RadioMotor {
                         for (k in 0 until 512) { val g = (fade - k).coerceAtLeast(0L).toFloat() / fadeTotal; buf[2 * k] = (buf[2 * k] * g).toInt().toShort(); buf[2 * k + 1] = (buf[2 * k + 1] * g).toInt().toShort() }
                         fade -= 512
                     }
+                    if (entrades < entradaT) {
+                        for (k in 0 until 512) { val g = Math.sin((entrades + k).toDouble() / entradaT * Math.PI / 2).toFloat().coerceAtMost(1f); buf[2 * k] = (buf[2 * k] * g).toInt().toShort(); buf[2 * k + 1] = (buf[2 * k + 1] * g).toInt().toShort() }
+                        entrades += 512
+                    }
                     val vol = volum
                     if (vol != volAplicat) { volAplicat = vol; try { at.setVolume(vol) } catch (e: Throwable) { } }
                     at.write(buf, 0, buf.size)
-                    mostres += 512; mostresAra = mostres
+                    mostres += 512; mostresAra = mostres; escoltades += 512
+                    if (escoltades >= 60L * si.taux) { Comptes.sumaTemps(clauSo, (escoltades / si.taux).toInt()); escoltades %= si.taux; avisa() }
+                    // temporitzador per dormir: baixada suau de `DORM_FOS` segons i s'atura (si es treu a mig fos, torna el volum)
+                    if (dormint && dormAl == 0L && !dormFinal) { dormint = false; enFade = false }
+                    if (!dormint && dormAl in 1..ara()) { dormint = true; if (!enFade) { enFade = true; fadeTotal = DORM_FOS.toLong() * si.taux; fade = fadeTotal } }
+                    if (dormFinal && !enFade) {          // final de la cançó sense límit de voltes ni de temps: la primera volta o, si no se sap on fa el bucle, 3 minuts
+                        if (RadioDades.bucles == 0 && RadioDades.tempsMax == 0 && (si.voltes >= 1 || (si.batecMax <= 0.0 && mostres >= 180L * si.taux))) { enFade = true; fade = fadeTotal }
+                    }
+                    if ((dormint || dormFinal) && ((enFade && fade <= 0L) || (si.acabada && mostres > 2L * si.taux))) { atura(); break }
                     segonsActuals = mostres.toDouble() / si.taux
                     if (llista != null) {
                         // Els bucles són il·limitats: passa a la cançó següent (amb fade out) en acabar les voltes triades o el temps màxim, el que arribi primer;
                         // si la cançó no té bucle i acaba, passa a la següent directament (no abans de 2 s, perquè una cançó trencada no faci córrer la llista)
                         if (!enFade) {
                             val lim = RadioDades.tempsMax; val nb = RadioDades.bucles
-                            if ((lim > 0 && mostres >= lim.toLong() * si.taux) || (nb > 0 && si.voltes >= nb)) { enFade = true; fade = fadeTotal }
+                            if ((lim > 0 && mostres >= lim.toLong() * si.taux) || (nb > 0 && si.voltes >= nb)) {
+                                val fs = fosa
+                                if (fs > 0 && !dormFinal) { salta(1, fs); cuaFosa(si, at, cad, buf, fs * si.taux.toLong()); break }          // la següent ja sona i aquesta se'n va a sota
+                                enFade = true; fade = fadeTotal
+                            }
                         }
                         if ((enFade && fade <= 0L) || (si.acabada && mostres > 2L * si.taux)) { salta(1); break }
                     }
@@ -641,6 +686,7 @@ object RadioMotor {
             }
             finally {
                 FilsVius.audio.decrementAndGet()
+                if (taux > 0) Comptes.sumaTemps(clauSo, (escoltades / taux).toInt())
                 try { at?.stop(); at?.release() } catch (e: Throwable) {}
                 cad?.let { cadenaLliure.set(it) }
                 if (generacio == gen) { sonant = false; sinte = null; nivVis = null; ctxApp?.let { try { it.stopService(Intent(it, RadioServei::class.java)) } catch (e: Exception) {}; RadioServei.acaba(it) } }
@@ -648,10 +694,21 @@ object RadioMotor {
         }.also { it.isDaemon = true }.start()
     }
 
+    /** Fos encreuat: la cançó que se'n va acaba de sonar en el seu fil (gir de cosinus) mentre la nova ja sona. S'acaba de cop si hi ha una pausa, un salt o s'atura. */
+    private fun cuaFosa(si: Sintetitzador, at: AudioTrack, cad: CadenaEfectes?, buf: ShortArray, total: Long) {
+        val g2 = generacio; var f = 0L
+        while (generacio == g2 && sonant && !pausat && f < total) {
+            si.renderitza(buf, 512); cad?.process(buf, 512)
+            for (k in 0 until 512) { val g = Math.cos((f + k).toDouble() / total * Math.PI / 2).toFloat().coerceAtLeast(0f); buf[2 * k] = (buf[2 * k] * g).toInt().toShort(); buf[2 * k + 1] = (buf[2 * k + 1] * g).toInt().toShort() }
+            try { at.setVolume(volum) } catch (e: Throwable) { }
+            at.write(buf, 0, buf.size); f += 512
+        }
+    }
+
     private fun aturaFil() { sonant = false; generacio++; desperta() }
 
     /** Atura la música i el servei en primer pla. */
-    fun atura() { aturaFil(); ctxApp?.let { try { it.stopService(Intent(it, RadioServei::class.java)) } catch (e: Exception) {}; RadioServei.acaba(it) } }
+    fun atura() { dormAl = 0L; dormFinal = false; aturaFil(); avisa(); ctxApp?.let { try { it.stopService(Intent(it, RadioServei::class.java)) } catch (e: Exception) {}; RadioServei.acaba(it) } }
 }
 
 /**

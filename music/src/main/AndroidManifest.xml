@@ -23,10 +23,17 @@
                 <action android:name="android.media.browse.MediaBrowserService" />
             </intent-filter>
         </service>
+        <!-- giny de la pantalla d'inici (el sistema hi pot arribar encara que no sigui exportat) -->
+        <receiver android:name="cat.ostixxx.music.Giny" android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/giny_info" />
+        </receiver>
         <activity
             android:name="cat.ostixxx.music.MusicActivity"
             android:exported="true"
-            android:screenOrientation="portrait"
+            android:screenOrientation="fullUser"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|navigation"
             android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize">

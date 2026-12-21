@@ -7,6 +7,8 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import cat.gbdsmixxx.App
@@ -105,7 +107,7 @@ fun Pivot(noms: List<String>, sel: Int, gran: Boolean = true, mod: Modifier = Mo
         items(noms.size, key = { it }) { i ->
             val actiu = i == sel
             val color by androidx.compose.animation.animateColorAsState(if (actiu) M.text else M.tenu.copy(alpha = 0.5f), androidx.compose.animation.core.tween(220), label = "pivot")
-            Tx(noms[i].lowercase(), if (gran) Tipus.pivot else Tipus.pivotPetit, color, Modifier.premsable(0.96f, vibra = false) { toc(i) }.padding(vertical = 2.dp))
+            Tx(noms[i].lowercase(), if (gran) Tipus.pivot else Tipus.pivotPetit, color, Modifier.semantics { selected = actiu }.premsable(0.96f, vibra = false, rol = androidx.compose.ui.semantics.Role.Tab) { toc(i) }.padding(vertical = if (gran) 5.dp else 11.dp))
         }
     }
 }

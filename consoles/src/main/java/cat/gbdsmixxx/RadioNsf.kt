@@ -80,6 +80,7 @@ class SinteNsf(private val nsf: NsfArxiu, id: Int, private val muts: BooleanArra
     override fun pistaActiva(i: Int) = i < 5 && apu?.actiu?.get(i) == true
     override val voltes: Int get() = 0
     override val teBucle: Boolean? get() = true
+    override val bucleSabut: Boolean get() = false
     override val acabada: Boolean get() = fots > 180 && fots - ultimaNota > 600
 
     override fun renderitza(out: ShortArray, frames: Int) {

@@ -204,7 +204,7 @@ class Biblioteca(val env: Env) {
                 val c = l.cancons[i]
                 val e = perNom(RadioDades.emissoraDe(c)) ?: throw IllegalStateException("cançó de la llista no trobada")
                 e.crea(RadioDades.idDe(c))
-            }.also { it.vista = l.nom; it.esLlista = true; it.llistaIdx = k }
+            }.also { it.vista = l.vista; it.esLlista = true; it.llistaIdx = k }
         } + llistaTop() + autoLlistes.mapIndexed { k, a -> llistaAuto("LLISTA_AUTO_$k", a.nom, a.claus).also { it.autoGrup = a.grup } }
     }
     /** Llista automàtica generada (Music: sagues, empreses, gèneres i combinacions): nom, secció de l'Inici i claus `àlbum|id` de les seves cançons. */

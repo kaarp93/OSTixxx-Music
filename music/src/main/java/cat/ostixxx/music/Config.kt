@@ -102,6 +102,7 @@ fun Config(tanca: () -> Unit, triaFitxers: () -> Unit, triaCarpeta: () -> Unit, 
                     if (App.missatge.isNotEmpty()) Tx(App.missatge, Tipus.etiqueta, M.accent, linies = 3)
                 }
             }
+            item(key = "temps") { Targeta(t("Temps escoltat"), CamiIcones.CANALS) { BlocEstadistiques(App.bib) } }
             item(key = "copia") { Targeta(t("Còpia de seguretat"), CamiIcones.COPIA) { BlocCopia(ctx) } }          // [catàleg 2026-11-22] .ostx: exporta / importa
             item(key = "libretro") {
                 Targeta(t("Dades i portades (libretro)"), CamiIcones.DESCARREGA) {
@@ -139,7 +140,7 @@ fun MenuCancoArrel(b: Biblioteca) {
 /** Menú d'una cançó: editar el títol, afegir-la a una llista, treure-la de la llista o eliminar-la del joc (amagar-la). */
 @Composable
 fun MenuCancoMusic(b: Biblioteca, e: Emissora, id: Int, tanca: () -> Unit) {
-    var mode by remember { mutableIntStateOf(0) }                // 0 opcions, 1 editar, 2 triar llista, 3 llista nova
+    var mode by remember { mutableIntStateOf(0) }                // 0 opcions, 1 editar, 2 triar llista, 3 llista nova, 4 exportar a WAV
     val clau = b.clauDe(e, id)
     var titol by remember { mutableStateOf(b.etiq(e, id)) }
     fun fet() { RadioDades.desa(); b.refaLlistes(); App.versio++; tanca() }
@@ -157,21 +158,33 @@ fun MenuCancoMusic(b: Biblioteca, e: Emissora, id: Int, tanca: () -> Unit) {
             }
         }
         2 -> Full(t("Tria una llista"), tanca) {
-            for ((k, l) in RadioDades.llistes.withIndex()) FilaOpcio(CamiIcones.NOTA, l.nom) { RadioDades.llistes[k].cancons.add(clau); fet() }
+            for ((k, l) in RadioDades.llistes.withIndex()) FilaOpcio(CamiIcones.NOTA, l.vista) { RadioDades.llistes[k].cancons.add(clau); fet() }
             FilaOpcio(CamiIcones.AFEGEIX, t("Nova llista"), M.accent) { titol = ""; mode = 3 }
         }
         3 -> Full(t("Nova llista"), tanca) {
             Camp(titol, t("Nom de la llista")) { titol = it }
             BotoPle(t("D'acord"), CamiIcones.FET, Modifier.fillMaxWidth()) { if (titol.isNotBlank()) { RadioDades.llistes.add(RadioDades.Llista(titol.trim(), mutableListOf(clau))); fet() } }
         }
+        4 -> Full(t("Exporta a WAV"), tanca) {
+            val er = b.perNom(RadioDades.emissoraDe(clau))
+            if (er != null) PanellWav(er, RadioDades.idDe(clau), titolAlbum(er) + " - " + b.etiq(er, RadioDades.idDe(clau)))
+        }
         else -> Full(b.etiq(e, id), tanca) {
+            val ctx = LocalContext.current
             Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Portada(e, Modifier.size(48.dp), Formes.petita)
                 Tx(titolAlbum(e), Tipus.etiqueta, M.tenu, Modifier.weight(1f), 2)
             }
+            if (clau.isNotEmpty()) {
+                FilaOpcio(CamiIcones.SEGUENT, t("Reprodueix a continuació")) { Pl.aLaCua(ctx, listOf(clau), true); tanca() }
+                FilaOpcio(CamiIcones.CUA, t("Afegeix a la cua")) { Pl.aLaCua(ctx, listOf(clau), false); tanca() }
+                val pref = RadioDades.esPreferida(clau)
+                FilaOpcio(if (pref) CamiIcones.COR else CamiIcones.COR_BUIT, if (pref) t("Treu de les preferides") else t("Afegeix a les preferides")) { Pl.preferida(b, clau); tanca() }
+                FilaOpcio(CamiIcones.DESCARREGA, t("Exporta a WAV")) { mode = 4 }
+            }
             FilaOpcio(CamiIcones.EDITA, t("Edita les etiquetes")) { mode = 1 }
             FilaOpcio(CamiIcones.LLISTA_AFEGEIX, t("Afegeix a una llista")) { mode = 2 }
-            if (e.esLlista) FilaOpcio(CamiIcones.TANCA, t("Treu de la llista")) { RadioDades.llistes.getOrNull(e.llistaIdx)?.cancons?.let { c -> if (id in c.indices) c.removeAt(id) }; fet() }
+            if (e.esLlista) FilaOpcio(CamiIcones.TANCA, t("Treu de la llista")) { if (EdicioLlista.treu(b, e, listOf(id)) != null) tanca() else fet() }
             FilaOpcio(CamiIcones.AMAGA, t("Elimina del joc (amaga)"), M.error) { RadioDades.ocults.add(clau); fet() }
             // «Valida del tot» desfet: discret, només aquí i només si l'àlbum és definitiu (l'autor, 2026-11-22: sense «punt de no retorn»)
             if (!e.esLlista && Validacio.conegut[e.nom] == true) FilaOpcio(CamiIcones.REVISA, t("Reobre la validació"), M.tenu) { Validacio.reobre(e); tanca() }

@@ -36,23 +36,23 @@ object EstatRepro {
     var senseEfectes by mutableStateOf(false); private set
     /** Sona i no és en pausa (els visualitzadors només s'animen llavors). */
     val actiu: Boolean get() = sonant && !pausat
+    /** Versió de la cua (`Cua`), minuts que falten per aturar-se (0 = sense temporitzador) i si s'atura en acabar la cançó. */
+    var cua by mutableIntStateOf(0); private set
+    var dormMin by mutableIntStateOf(0); private set
+    var dormFinal by mutableStateOf(false); private set
 
     fun sincronitza() {
         sonant = RadioMotor.sonant; pausat = RadioMotor.pausat; titol = RadioMotor.titol
         joc = Reprod.joc; seq = RadioMotor.seqActual; error = RadioMotor.error
         segons = RadioMotor.segonsActuals.toInt()
+        cua = cat.gbdsmixxx.Cua.versio; dormFinal = RadioMotor.dormFinal
+        dormMin = RadioMotor.dormAl.let { if (it == 0L) 0 else ((it - android.os.SystemClock.elapsedRealtime()) / 60000 + 1).toInt().coerceAtLeast(1) }
         val si = RadioMotor.sinte
         batec = si?.batec?.takeIf { it >= 0.0 }?.toInt() ?: -1
         batecMax = si?.batecMax?.takeIf { it > 0.0 }?.toInt() ?: -1
         senseEfectes = RadioMotor.senseEfectes
         Comparacio.sincronitza()
-        // última cançó (per a «Continua» a l'Inici quan l'app es torna a obrir): només s'escriu quan canvia
-        if (sonant && joc.isNotEmpty() && (joc != desatJoc || seq != desatSeq)) {
-            desatJoc = joc; desatSeq = seq
-            cat.gbdsmixxx.App.env.putStr("ultima_joc", joc); cat.gbdsmixxx.App.env.putInt("ultima_seq", seq)
-        }
     }
-    private var desatJoc = ""; private var desatSeq = -1
 }
 
 /**

@@ -16,6 +16,9 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -97,7 +100,7 @@ private fun FilaLliscador(nom: String, valor: Float, rang: ClosedFloatingPointRa
             Tx(nom, Tipus.cos, M.text, Modifier.weight(1f))
             Tx(text, Tipus.etiqueta, M.tenu)
         }
-        Slider(valor, canvia, valueRange = rang, onValueChangeFinished = { EfectesRadio.programaDesa() },
+        Slider(valor, canvia, Modifier.semantics { contentDescription = nom; stateDescription = text }, valueRange = rang, onValueChangeFinished = { EfectesRadio.programaDesa() },
             colors = SliderDefaults.colors(thumbColor = M.accent, activeTrackColor = M.accent, inactiveTrackColor = M.supAlta))
     }
 }

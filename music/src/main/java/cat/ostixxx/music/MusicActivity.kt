@@ -20,6 +20,10 @@ class MusicActivity : ComponentActivity() {
     private val triaDrivers = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris -> Drivers.importa(this, uris ?: emptyList()) }
     private val permisNotif = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
+    /** El giny ha demanat continuar la sessió: es fa quan hi ha biblioteca (`MusicArrel`). */
+    private fun mira(i: android.content.Intent?) { if (i?.getBooleanExtra(Giny.CONTINUA, false) == true) { i.removeExtra(Giny.CONTINUA); SessioApp.demanada = true } }
+    override fun onNewIntent(intent: android.content.Intent) { super.onNewIntent(intent); mira(intent) }
+
     override fun onStart() { super.onStart(); cat.gbdsmixxx.EnPantalla.v = true; PantallaVisible.flux.value = true }
     override fun onStop() { super.onStop(); cat.gbdsmixxx.EnPantalla.v = false; PantallaVisible.flux.value = false }
 
@@ -33,6 +37,8 @@ class MusicActivity : ComponentActivity() {
         I18n.afegeix(TEXTOS_COPIA)
         I18n.afegeix(TEXTOS_PROVA_COMPAT)
         App.env = Env(this)
+        cat.gbdsmixxx.RadioMotor.fosa = App.env.int("fosa", 0).coerceIn(0, 12)
+        mira(intent)
         Consoles.proveidor = ProveidorConsolesImpl
         App.amagaSenseBucle = App.env.int("amaga_sense_bucle", 1) == 1
         cat.gbdsmixxx.SnesSpc.fixF1 = App.env.int("snes_f1_fix", 1) == 1

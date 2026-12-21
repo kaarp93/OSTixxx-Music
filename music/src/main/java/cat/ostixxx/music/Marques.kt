@@ -19,6 +19,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -170,9 +177,9 @@ fun MarcaAlbum(v: Int, alTic: () -> Unit, alCreu: () -> Unit) {
 
 /** Botó rodó d'una etiqueta de pista; `suggerit` el deixa amb la vora de color (proposta sense confirmar). */
 @Composable
-fun BotoEtiqueta(lletra: String, actiu: Boolean, suggerit: Boolean, color: Color, alToc: () -> Unit) {
-    Box(Modifier.size(34.dp).clip(CircleShape).background(if (actiu) color else Color.Transparent).then(if (suggerit && !actiu) Modifier.border(1.5.dp, color, CircleShape) else Modifier)
-        .premsable(0.85f) { alToc() }, contentAlignment = Alignment.Center) {
+fun BotoEtiqueta(lletra: String, actiu: Boolean, suggerit: Boolean, color: Color, desc: String, alToc: () -> Unit) {
+    Box(Modifier.width(36.dp).height(48.dp).clearAndSetSemantics { contentDescription = desc; role = Role.Checkbox; selected = actiu; onClick { alToc(); true } }.premsable(0.85f) { alToc() }, contentAlignment = Alignment.Center) {
+        Box(Modifier.size(34.dp).clip(CircleShape).background(if (actiu) color else Color.Transparent).then(if (suggerit && !actiu) Modifier.border(1.5.dp, color, CircleShape) else Modifier))
         Tx(lletra, Tipus.cosFort, if (actiu) Color.White else if (suggerit) color else M.tenu)
     }
 }
@@ -199,7 +206,7 @@ fun ModeRevisio(b: cat.gbdsmixxx.Biblioteca, e: cat.gbdsmixxx.Emissora, ids: Lis
     var v by remember(e.nom) { mutableStateOf(0) }
     var fi by remember(e.nom) { mutableStateOf(false) }
     androidx.compose.runtime.LaunchedEffect(e.nom, i, fi) { if (ids.isNotEmpty() && !fi) Pl.play(ctx, b, e, ids, i.coerceIn(0, ids.size - 1)) }
-    Box(Modifier.fillMaxSize().background(M.fons).premsable(1f, vibra = false) { }) {
+    Box(Modifier.fillMaxSize().background(M.fons).tapaTocs()) {
         if (fi) {
             Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {

@@ -177,7 +177,7 @@ class MagatzemUsuari(f: File, private val estable: (String) -> String) {
     }
     /**
      * Aplica una secció «DUSR». Fusió (per defecte): s'afegeixen les dades que aquí no hi són; si una clau ja hi és es queda la d'aquí (el diari no guarda dates), excepte
-     * els comptes de reproduccions, que es queden amb el més gran. `substitueix`: totes les dades passen a ser les importades (es conserva la marca de migració).
+     * els comptes de reproduccions i de temps, que es queden amb el més gran. `substitueix`: totes les dades passen a ser les importades (es conserva la marca de migració).
      * S'escriu d'un cop amb una compactació atòmica (l'anterior queda a `.bak`). Retorna quantes dades s'han afegit o canviat. Llença si la secció no s'entén (no toca res).
      */
     fun importaBytes(b: ByteArray, substitueix: Boolean): Int {
@@ -195,7 +195,7 @@ class MagatzemUsuari(f: File, private val estable: (String) -> String) {
                     for ((k, v) in imp) {
                         val ara = tot[k]
                         if (ara == null) { tot[k] = v; n++ }
-                        else if (k.substringBefore(SEP) == T_COMPTE && v is Int && ara is Int && v > ara) { tot[k] = v; n++ }
+                        else if (k.substringBefore(SEP).let { it == T_COMPTE || it == T_TEMPS } && v is Int && ara is Int && v > ara) { tot[k] = v; n++ }
                     }
                 }
             }
@@ -262,6 +262,8 @@ class MagatzemUsuari(f: File, private val estable: (String) -> String) {
         const val T_MARCA = "m"; const val T_MOTIU = "mm"; const val T_TITOL = "mt"
         const val T_PM = "pm"; const val T_PT = "pt"; const val T_PE = "pe"; const val T_PN = "pn"
         const val T_ORDRE = "po"; const val T_COMPTE = "c"
+        /** Segons escoltats d'un àlbum en un mes: la «pista» és el mes (any * 100 + mes). */
+        const val T_TEMPS = "ts"
         /** Parella (CRC, id) ja migrada des de `confirmatsAbans` (valor 1). */
         const val T_CONF = "cf"
         const val CLAU_MIGRAT = "_migrat"

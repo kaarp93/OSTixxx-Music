@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -54,6 +55,14 @@ fun FilaAlbum(e: Emissora, toc: () -> Unit) {
     }
 }
 
+/** Files d'àlbums, en tantes columnes com hi càpiguen. */
+private fun androidx.compose.foundation.lazy.LazyListScope.files(l: List<Emissora>, clau: String, cols: Int, obre: (Emissora) -> Unit) {
+    if (cols == 1) items(l, key = { clau + it.nom }, contentType = { "album" }) { e -> FilaAlbum(e) { obre(e) } }
+    else items(l.chunked(cols), key = { clau + it[0].nom }, contentType = { "albums" }) { fila ->
+        Row(Modifier.fillMaxWidth()) { for (e in fila) Box(Modifier.weight(1f)) { FilaAlbum(e) { obre(e) } }; repeat(cols - fila.size) { Box(Modifier.weight(1f)) } }
+    }
+}
+
 /** Fila d'una cançó (Cerca): portada, títol, àlbum; la que sona es ressalta amb les barres. Polsació llarga = menú. */
 @Composable
 fun FilaCanco(titol: String, sub: String, sonant: Boolean, e: Emissora?, llarg: () -> Unit, toc: () -> Unit) {
@@ -83,6 +92,7 @@ fun BibliotecaPant(b: Biblioteca, triaFitxers: () -> Unit, triaCarpeta: () -> Un
     val selEf = if (selCons.isNotEmpty() && llista.none { consolaDe(it) == selCons }) "" else selCons
     if (vista != 0 && vista != 1) vista = 0          // ja no hi ha les pestanyes «Sense provar» ni «Provats que no van»: es veuen tots els jocs sempre
     val grups = remember(reals, vista, selEf) { if (vista == 1) emptyList() else grupsPerConsola(reals, selEf) }
+    val cols = ((androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp - (if (esAmpla()) 88 else 0)) / 340).coerceIn(1, 4)          // pantalles amples: els jocs en columnes
     LazyColumn(Modifier.fillMaxSize(), state = scrollRecordat("pestanya:2"), contentPadding = PaddingValues(bottom = 24.dp)) {
         item(key = "cap", contentType = "cap") {
             Capcalera(t("Biblioteca")) {
@@ -110,7 +120,7 @@ fun BibliotecaPant(b: Biblioteca, triaFitxers: () -> Unit, triaCarpeta: () -> Un
         if (vista != 1) item(key = "consoles", contentType = "xips") { FiltreConsola(llista, selEf) { selCons = it; desaFiltreConsola(it) } }
         if (vista == 1) {
             if (llista.isEmpty()) item(key = "buit", contentType = "nota") { Tx(t("Cap llista"), Tipus.cos, M.tenu, Modifier.padding(20.dp)) }
-            items(llista, key = { "l_" + it.nom }, contentType = { "album" }) { e -> FilaAlbum(e) { nav.obreAlbum(e.nom) } }
+            files(llista, "l_", cols) { e -> nav.obreAlbum(e.nom) }
         } else {
             if (grups.all { it.second.isEmpty() }) item(key = "buit", contentType = "nota") { Tx(t("Cap joc"), Tipus.cos, M.tenu, Modifier.padding(20.dp)) }
             for ((cons, grup) in grups) {
@@ -120,7 +130,7 @@ fun BibliotecaPant(b: Biblioteca, triaFitxers: () -> Unit, triaCarpeta: () -> Un
                         Tx("" + grup.size, Tipus.etiqueta, M.sobreSuau, Modifier.clip(RoundedCornerShape(50)).background(M.suau).padding(horizontal = 8.dp, vertical = 2.dp))
                     }
                 }
-                items(grup, key = { "a_" + it.nom }, contentType = { "album" }) { e -> FilaAlbum(e) { nav.obreAlbum(e.nom) } }
+                files(grup, "a_", cols) { e -> nav.obreAlbum(e.nom) }
             }
         }
     }

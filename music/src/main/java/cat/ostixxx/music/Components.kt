@@ -62,6 +62,15 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.widthIn
 import cat.gbdsmixxx.t
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -100,18 +109,28 @@ fun android.view.View.toc() { performHapticFeedback(HapticFeedbackConstants.KEYB
 /**
  * Element premsable: en prémer s'encongeix amb una molla (resposta expressiva, sense ombra grisa), vibració lleu (`vibra`) i, si n'hi ha, polsació llarga.
  */
-fun Modifier.premsable(escala: Float = 0.94f, vibra: Boolean = true, actiu: Boolean = true, llarg: (() -> Unit)? = null, toc: () -> Unit): Modifier = composed {
+fun Modifier.premsable(escala: Float = 0.94f, vibra: Boolean = true, actiu: Boolean = true, llarg: (() -> Unit)? = null, rol: Role? = Role.Button, toc: () -> Unit): Modifier = composed {
     val src = remember { MutableInteractionSource() }
     val premut by src.collectIsPressedAsState()
     val s by animateFloatAsState(if (premut) escala else 1f, Moviment.premut(), label = "premut")
     val view = LocalView.current
     this.graphicsLayer { scaleX = s; scaleY = s }
         .combinedClickable(
-            interactionSource = src, indication = null, enabled = actiu,
+            interactionSource = src, indication = null, enabled = actiu, role = rol, onLongClickLabel = if (llarg == null) null else t("Més opcions"),
             onLongClick = if (llarg == null) null else ({ view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS); llarg() }),
             onClick = { if (vibra) view.toc(); toc() },
         )
 }
+
+/** Fons que no deixa passar els tocs al que hi ha a sota (i, si n'hi ha, fa `toc`). TalkBack no el veu: no és cap botó. */
+fun Modifier.tapaTocs(toc: () -> Unit = {}): Modifier = this.pointerInput(toc) { detectTapGestures { toc() } }
+
+/** Amplada de la pantalla a partir de la qual hi ha disposició ampla (tauletes i mòbils en horitzontal): menú al costat, reproductor i àlbum en dues columnes. */
+@Composable
+fun esAmpla(): Boolean = LocalConfiguration.current.screenWidthDp >= 600
+
+/** Com a mínim 48 dp de zona per tocar encara que el dibuix sigui més petit (accessibilitat). */
+private val TOC_MINIM = 48.dp
 
 // ---------------------------------------------------------------- botons
 
@@ -121,8 +140,8 @@ fun Modifier.botoAccessible(desc: String?): Modifier = this.semantics { role = R
 /** Botó rodó amb una icona; `fons` = color del cercle (null = transparent). `desc` = el que diu TalkBack (amb `t()`). */
 @Composable
 fun BotoIcona(cami: String, toc: () -> Unit, mod: Modifier = Modifier, mida: Dp = 44.dp, icona: Dp = 24.dp, color: Color = M.text, fons: Color? = null, desc: String? = null) {
-    Box(mod.size(mida).clip(CircleShape).then(if (fons != null) Modifier.background(fons) else Modifier).botoAccessible(desc).premsable(0.86f) { toc() }, contentAlignment = Alignment.Center) {
-        Icona(cami, color, icona)
+    Box(mod.size(maxOf(mida, TOC_MINIM)).botoAccessible(desc).premsable(0.86f) { toc() }, contentAlignment = Alignment.Center) {
+        Box(Modifier.size(mida).clip(CircleShape).then(if (fons != null) Modifier.background(fons) else Modifier), contentAlignment = Alignment.Center) { Icona(cami, color, icona) }
     }
 }
 
@@ -142,7 +161,7 @@ fun BotoPlay(sonant: Boolean, toc: () -> Unit, mod: Modifier = Modifier, mida: D
 fun Xip(text: String, actiu: Boolean, icona: String? = null, mod: Modifier = Modifier, toc: () -> Unit) {
     val fons by animateColorAsState(if (actiu) M.suau else Color.Transparent, tween(200), label = "xip")
     val tx = if (actiu) M.sobreSuau else M.text
-    Row(mod.height(36.dp).clip(CircleShape).background(fons).then(if (actiu) Modifier else Modifier.border(1.dp, M.contorn, CircleShape))
+    Row(mod.height(36.dp).semantics { if (actiu) selected = true }.clip(CircleShape).background(fons).then(if (actiu) Modifier else Modifier.border(1.dp, M.contorn, CircleShape))
         .premsable(0.95f) { toc() }.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)) {
         if (icona != null) Icona(icona, tx, 18.dp)
         Tx(text, Tipus.etiqueta, tx)
@@ -170,7 +189,7 @@ fun Segmentat(opcions: List<String>, triat: Int, mod: Modifier = Modifier, canvi
         opcions.forEachIndexed { i, n ->
             val sel = i == triat
             val fons by animateColorAsState(if (sel) M.accent else Color.Transparent, Moviment.suau(), label = "seg")
-            Box(Modifier.weight(1f).height(38.dp).clip(CircleShape).background(fons).premsable(0.94f) { canvia(i) }, contentAlignment = Alignment.Center) {
+            Box(Modifier.weight(1f).height(38.dp).semantics { selected = sel }.clip(CircleShape).background(fons).premsable(0.94f, rol = Role.RadioButton) { canvia(i) }, contentAlignment = Alignment.Center) {
                 Tx(n, Tipus.etiqueta, if (sel) M.sobreAccent else M.text)
             }
         }
@@ -180,12 +199,12 @@ fun Segmentat(opcions: List<String>, triat: Int, mod: Modifier = Modifier, canvi
 /** Fila amb un interruptor (Material 3), amb títol i explicació opcional. Tota la fila es pot tocar. */
 @Composable
 fun FilaInterruptor(titol: String, valor: Boolean, sub: String? = null, canvia: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(Formes.petita)).premsable(0.98f) { canvia(!valor) }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(Formes.petita)).semantics { toggleableState = ToggleableState(valor) }.premsable(0.98f, rol = Role.Switch) { canvia(!valor) }.padding(vertical = 6.dp).heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
             Tx(titol, Tipus.cos, M.text, linies = 2)
             if (sub != null) Tx(sub, Tipus.petit, M.tenu, linies = 4)
         }
-        Switch(valor, { canvia(it) }, colors = SwitchDefaults.colors(checkedThumbColor = M.sobreAccent, checkedTrackColor = M.accent, uncheckedThumbColor = M.tenu, uncheckedTrackColor = M.supAlta, uncheckedBorderColor = M.contorn))
+        Switch(valor, null, colors = SwitchDefaults.colors(checkedThumbColor = M.sobreAccent, checkedTrackColor = M.accent, uncheckedThumbColor = M.tenu, uncheckedTrackColor = M.supAlta, uncheckedBorderColor = M.contorn))
     }
 }
 
@@ -207,7 +226,7 @@ fun Targeta(titol: String? = null, icona: String? = null, mod: Modifier = Modifi
     Column(mod.fillMaxWidth().superficie(M.sup, RoundedCornerShape(Formes.gran)).padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (titol != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             if (icona != null) Box(Modifier.size(32.dp).clip(CircleShape).background(M.suau), contentAlignment = Alignment.Center) { Icona(icona, M.sobreSuau, 18.dp) }
-            Tx(titol, Tipus.gran, M.text)
+            Tx(titol, Tipus.gran, M.text, Modifier.semantics { heading() })
         }
         contingut()
     }
@@ -222,15 +241,15 @@ fun Full(titol: String, tanca: () -> Unit, contingut: @Composable ColumnScope.()
     val entra = remember { Animatable(0f) }
     LaunchedEffect(Unit) { entra.animateTo(1f, Moviment.suau()) }
     val alt = LocalConfiguration.current.screenHeightDp.dp
-    Box(Modifier.fillMaxSize().graphicsLayer { alpha = entra.value.coerceIn(0f, 1f) }.background(Color.Black.copy(alpha = 0.55f)).premsable(1f, vibra = false) { tanca() }, contentAlignment = Alignment.BottomCenter) {
-        Column(Modifier.fillMaxWidth().heightIn(max = alt * 0.88f)
+    Box(Modifier.fillMaxSize().graphicsLayer { alpha = entra.value.coerceIn(0f, 1f) }.background(Color.Black.copy(alpha = 0.55f)).semantics { paneTitle = titol; isTraversalGroup = true }.tapaTocs(tanca), contentAlignment = Alignment.BottomCenter) {
+        Column(Modifier.widthIn(max = 640.dp).fillMaxWidth().heightIn(max = alt * 0.88f)
             .graphicsLayer { translationY = (1f - entra.value) * size.height }
             .superficie(M.sup, RoundedCornerShape(topStart = Formes.enorme, topEnd = Formes.enorme))
-            .premsable(1f, vibra = false) { }
+            .tapaTocs()
             .navigationBarsPadding().imePadding().padding(start = 20.dp, end = 20.dp, bottom = 20.dp)) {
             Box(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 6.dp), contentAlignment = Alignment.Center) { Box(Modifier.width(36.dp).height(4.dp).clip(CircleShape).background(M.contorn)) }
             Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Tx(titol, Tipus.gran, M.text, Modifier.weight(1f), 2)
+                Tx(titol, Tipus.gran, M.text, Modifier.weight(1f).semantics { heading() }, 2)
                 BotoIcona(CamiIcones.TANCA, tanca, mida = 40.dp, icona = 20.dp, color = M.tenu, fons = M.supAlta, desc = t("Tanca"))
             }
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) { contingut() }

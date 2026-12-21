@@ -40,6 +40,19 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -124,9 +137,9 @@ fun CapaJugador(b: Biblioteca) {
         Box(Modifier.fillMaxSize().graphicsLayer { translationY = (1f - p.value) * altPx }.drawBehind {
             drawRect(M.fons)
             if (!M.amoled) drawRect(Brush.verticalGradient(listOf(M.suau, M.fons), endY = size.height * 0.7f))          // a AMOLED, negre pur
-        }.premsable(1f, vibra = false) { })
+        }.tapaTocs())
         // contingut (apareix quan el full és gairebé dalt)
-        Box(Modifier.fillMaxSize().graphicsLayer { alpha = ((p.value - 0.45f) / 0.55f).coerceIn(0f, 1f) }) {
+        Box(Modifier.fillMaxSize().then(if (nav.panell != null) Modifier.clearAndSetSemantics { } else Modifier).graphicsLayer { alpha = ((p.value - 0.45f) / 0.55f).coerceIn(0f, 1f) }) {
             ContingutJugador(b, s, arrossega = { d ->
                 scope.launch { p.snapTo((p.value - d / (altPx * 0.6f)).coerceIn(0f, 1f)) }
             }, deixa = {
@@ -140,7 +153,7 @@ fun CapaJugador(b: Biblioteca) {
         val pest = PestanyesJugador.llista.firstOrNull { it.id == pan }
         if (pest != null) Full(t(pest.titol), { nav.tancaPanell() }) { pest.contingut { nav.tancaPanell() } }
         else if (pan == P_MES) Full(t("Més opcions"), { nav.tancaPanell() }) { PanellMes(b, s) }
-        else if (pan == P_CUA) Full(t("Cua"), { nav.tancaPanell() }) { PanellCua(b, s) }
+        else if (pan == P_CUA) Full(t("Cua"), { nav.tancaPanell() }) { PanellCua(b) }
     }
 }
 
@@ -183,10 +196,16 @@ private fun ContingutJugador(b: Biblioteca, s: Sonant, arrossega: (Float) -> Uni
     val nomCanco = remember(eLlista, e, EstatRepro.seq, cat.gbdsmixxx.App.versio) {
         if (eLlista != null && eLlista.esLlista && e != null && !e.esLlista) b.etiq(e, RadioDades.idDe(b.clauDe(eLlista, EstatRepro.seq))) else null
     }
-    BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+    BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+    val ampla = maxWidth > maxHeight; val baixa = maxHeight < 480.dp
     // mida de la portada: tan gran com hi càpiga deixant lloc als controls
-    val costat = minOf(maxWidth - 64.dp, maxHeight * 0.40f, 380.dp)
-    Column(Modifier.fillMaxSize().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    val costat = if (ampla) minOf(maxWidth * 0.40f, maxHeight - 48.dp, 480.dp) else minOf(maxWidth - 64.dp, maxHeight * 0.40f, 380.dp)
+    Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+    // en horitzontal, la portada a l'esquerra i els controls a la dreta
+    if (ampla) Box(Modifier.weight(0.45f).fillMaxHeight().pointerInput(Unit) { detectVerticalDragGestures(onDragEnd = { deixa() }, onDragCancel = { deixa() }) { _, d -> arrossega(d) } }, contentAlignment = Alignment.Center) {
+        Box(Modifier.size(costat).onGloballyPositioned { val r = it.boundsInRoot(); if (nav.rectGran != r) nav.rectGran = r })
+    }
+    Column(Modifier.weight(0.55f).fillMaxHeight().then(if (ampla && baixa) Modifier.verticalScroll(rememberScrollState()) else Modifier).padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         // capçalera: arrossegar-la avall tanca el reproductor
         Column(Modifier.fillMaxWidth().pointerInput(Unit) { detectVerticalDragGestures(onDragEnd = { deixa() }, onDragCancel = { deixa() }) { _, d -> arrossega(d) } }) {
             Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -199,16 +218,19 @@ private fun ContingutJugador(b: Biblioteca, s: Sonant, arrossega: (Float) -> Uni
                 BotoIcona(CamiIcones.ATURA, { Pl.atura(); nav.tancaJugador() }, mida = 44.dp, icona = 22.dp, color = M.tenu, desc = t("Atura"))
             }
             // lloc de la portada (la dibuixa `PortadaVoladora`)
-            Box(Modifier.fillMaxWidth().padding(top = 12.dp), contentAlignment = Alignment.Center) {
+            if (!ampla) Box(Modifier.fillMaxWidth().padding(top = 12.dp), contentAlignment = Alignment.Center) {
                 Box(Modifier.size(costat).onGloballyPositioned { val r = it.boundsInRoot(); if (nav.rectGran != r) nav.rectGran = r })
             }
         }
-        Row(Modifier.fillMaxWidth().padding(top = 24.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(top = if (ampla && baixa) 0.dp else 24.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Tx(if (sonant) (nomCanco ?: EstatRepro.titol) else "-", Tipus.titol, M.text)
                 Tx(e?.let { titolAlbum(it) } ?: "", Tipus.cos, M.tenu, if (e != null) Modifier.premsable(0.95f) { nav.tancaJugador(); nav.obreAlbum(e.nom) } else Modifier)          // el joc: obre el seu àlbum
             }
-            BotoIcona(CamiIcones.ALEATORI, { Pl.alterna() }, mida = 44.dp, color = if (Pl.aleatori) M.accent else M.tenu, desc = t("Aleatori"))
+            val clau = remember(b, eLlista, EstatRepro.seq, cat.gbdsmixxx.App.versio) { eLlista?.let { b.clauDe(it, EstatRepro.seq) } ?: "" }
+            val pref = remember(clau, cat.gbdsmixxx.App.versio) { RadioDades.esPreferida(clau) }
+            if (sonant && clau.isNotEmpty()) BotoIcona(if (pref) CamiIcones.COR else CamiIcones.COR_BUIT, { Pl.preferida(b, clau) }, mida = 48.dp, color = if (pref) M.accent else M.tenu, desc = if (pref) t("Treu de les preferides") else t("Afegeix a les preferides"))
+            BotoIcona(CamiIcones.ALEATORI, { Pl.alterna() }, mida = 48.dp, color = if (Pl.aleatori) M.accent else M.tenu, desc = t("Aleatori"))
         }
         // mode comparació: què sona si no és l'original (driver B o sense efectes)
         val cmp = listOfNotNull(Comparacio.sonant, if (EstatRepro.senseEfectes) t("B · Sense efectes") else null)
@@ -216,17 +238,18 @@ private fun ContingutJugador(b: Biblioteca, s: Sonant, arrossega: (Float) -> Uni
         BarraProgres()
         Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceEvenly) {
             BotoIcona(CamiIcones.ANTERIOR, { Pl.salta(-1) }, mida = 64.dp, icona = 36.dp, desc = t("Anterior"))
-            BotoPlay(sonant && !EstatRepro.pausat, { Pl.playPausa() }, mida = 84.dp)
+            BotoPlay(sonant && !EstatRepro.pausat, { Pl.playPausa() }, mida = if (ampla && baixa) 64.dp else 84.dp)
             BotoIcona(CamiIcones.SEGUENT, { Pl.salta(1) }, mida = 64.dp, icona = 36.dp, desc = t("Següent"))
         }
         EstatRepro.error?.let { Tx(it, Tipus.petit, M.error, Modifier.padding(top = 6.dp), 3) }
         // (2026-11-29) menys botons: la cua i «Més opcions» (concert, efectes, canals, bucles, visual, compara i jocs semblants) en un full
-        Row(Modifier.fillMaxWidth().padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
-            Xip(t("Cua"), false, CamiIcones.CUA) { nav.obrePanell(P_CUA) }
+        Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = if (ampla && baixa) 12.dp else 0.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
+            Xip(t("Cua") + EstatRepro.cua.let { cat.gbdsmixxx.Cua.llista().size.let { n -> if (n > 0) " · $n" else "" } }, false, CamiIcones.CUA) { nav.obrePanell(P_CUA) }
             Xip(t("Més opcions"), PestanyesJugador.llista.any { it.activa() }, CamiIcones.MES) { nav.obrePanell(P_MES) }
         }
         // a sota, el visualitzador (barres o oscil·loscopi, segons Ajustos)
-        Visualitzador(Modifier.fillMaxWidth().weight(1f).heightIn(min = 40.dp).padding(top = 12.dp, bottom = 12.dp), M.accent, mirall = true)
+        if (!(ampla && baixa)) Visualitzador(Modifier.fillMaxWidth().weight(1f).heightIn(min = 40.dp).padding(top = 12.dp, bottom = 12.dp), M.accent, mirall = true)
+    }
     }
     }
 }
@@ -243,8 +266,13 @@ private fun BarraProgres() {
     val durada = if (RadioDades.tempsMax > 0) RadioDades.tempsMax.toDouble() else 180.0
     fun salta(f: Double) { if (perBatecs) RadioMotor.cercaF = f.coerceIn(0.0, 1.0) else RadioMotor.cercaS = f.coerceIn(0.0, 1.0) * durada }
     val view = LocalView.current
-    Column(Modifier.fillMaxWidth().padding(top = 18.dp)) {
-        Box(Modifier.fillMaxWidth().height(28.dp)
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+        Box(Modifier.fillMaxWidth().height(48.dp)
+            .semantics {
+                contentDescription = t("Posició"); val si = RadioMotor.sinte
+                progressBarRangeInfo = ProgressBarRangeInfo((if (perBatecs) EstatRepro.batec.toDouble() / EstatRepro.batecMax else EstatRepro.segons / durada).coerceIn(0.0, 1.0).toFloat(), 0f..1f, 20)
+                if (si != null) setProgress { f -> salta(f.toDouble()); true }
+            }
             .pointerInput(perBatecs, durada) { detectTapGestures { o -> view.toc(); salta((o.x / size.width).toDouble()) } }
             .pointerInput(perBatecs, durada) {
                 detectHorizontalDragGestures(
@@ -263,7 +291,7 @@ private fun BarraProgres() {
                 drawRoundRect(M.accent, Offset(0f, y), Size(size.width * f, g), CornerRadius(g / 2f))
                 drawCircle(M.text, if (arr >= 0f) g * 1.1f else g * 0.9f, Offset(size.width * f, size.height / 2f))
             })
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Row(Modifier.fillMaxWidth().offset(y = (-10).dp), horizontalArrangement = Arrangement.SpaceBetween) {
             if (perBatecs) {
                 Tx("${if (arr >= 0f) (arr * EstatRepro.batecMax).toInt() else EstatRepro.batec}", Tipus.micro, M.tenu)
                 Tx("${EstatRepro.batecMax}", Tipus.micro, M.tenu)
@@ -292,23 +320,5 @@ private fun PanellMes(b: Biblioteca, s: Sonant) {
     if (semblants.isNotEmpty()) {
         Tx(t("Semblants"), Tipus.etiqueta, M.tenu, Modifier.padding(top = 6.dp))
         for (l in semblants) FilaOpcio(CamiIcones.NOTA, titolAlbum(l)) { nav.tancaJugador(); nav.obreAlbum(l.nom) }
-    }
-}
-
-/** Full «Cua»: les cançons que sonaran després (en l'ordre d'ara, amb l'aleatori si hi és); tocar-ne una hi salta. */
-@Composable
-private fun PanellCua(b: Biblioteca, s: Sonant) {
-    val l = RadioMotor.llista; val pos = RadioMotor.pos
-    EstatRepro.seq
-    val eo = s.origen
-    if (l == null || eo == null || l.ids.isEmpty()) { Tx(t("Cap cançó"), Tipus.cos, M.tenu); return }
-    val n = l.ids.size
-    val seg = (1 until minOf(n, 51)).map { (pos + it) % n }
-    if (seg.isEmpty()) Tx(t("Cap cançó"), Tipus.cos, M.tenu)
-    for (k in seg) {
-        val id = l.ids[k]
-        val ej = jocDeCanco(b, eo, id)
-        val nom = if (eo.esLlista && ej != null && !ej.esLlista) b.etiq(ej, RadioDades.idDe(b.clauDe(eo, id))) + " · " + titolAlbum(ej) else b.etiq(eo, id)
-        FilaOpcio(null, nom) { Pl.salta((k - pos + n) % n) }
     }
 }

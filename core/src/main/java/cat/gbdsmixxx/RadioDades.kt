@@ -11,7 +11,10 @@ import java.io.File
  * de l'àlbum de consola, es migren soles en publicar cada biblioteca (`adopta`).
  */
 object RadioDades {
-    class Llista(var nom: String, val cancons: MutableList<String>)
+    class Llista(var nom: String, val cancons: MutableList<String>) {
+        /** El nom que es mostra (el de les preferides, en l'idioma de l'app). */
+        val vista: String get() = if (nom == PREFERIDES) t("Preferides") else nom
+    }
 
     val noms = HashMap<String, String>()
     val ocults = HashSet<String>()
@@ -31,6 +34,20 @@ object RadioDades {
     @Volatile var tempsMax = 0
     /** Voltes que fa cada cançó abans de passar a la següent (amb fade out); 0 = sense límit. Es compta a part del temps màxim: el que arribi primer. */
     @Volatile var bucles = 0
+
+    /** Llista de les preferides: una llista de l'usuari com les altres (es pot editar i va a la còpia `.ostx`), amb aquest nom intern. */
+    const val PREFERIDES = "Preferides"
+    fun preferides(): Llista? = llistes.firstOrNull { it.nom == PREFERIDES }
+    fun esPreferida(clau: String): Boolean = preferides()?.cancons?.contains(clau) == true
+    /** Posa o treu una cançó de les preferides (la llista es crea amb la primera) i ho desa. Al fil principal; després cal `Biblioteca.refaLlistes`. Retorna si ara ho és. */
+    fun alternaPreferida(clau: String): Boolean {
+        if (clau.isEmpty()) return false
+        val l = preferides() ?: Llista(PREFERIDES, mutableListOf()).also { llistes.add(it) }
+        val ara = !l.cancons.contains(clau)
+        if (ara) l.cancons.add(clau) else l.cancons.removeAll { it == clau }
+        desa()
+        return ara
+    }
 
     private var fitxer: File? = null
     private var carregat = false

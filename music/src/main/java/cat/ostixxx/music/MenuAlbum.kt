@@ -37,7 +37,7 @@ fun MenuAlbumArrel(b: Biblioteca) {
     fun afegeix(l: RadioDades.Llista) { for (k in claus) if (k !in l.cancons) l.cancons.add(k); RadioDades.desa(); b.refaLlistes(); App.versio++; tanca() }
     when (mode) {
         1 -> Full(t("Afegeix a una llista"), { tanca() }) {
-            for (l in RadioDades.llistes) FilaOpcio(CamiIcones.NOTA, l.nom) { afegeix(l) }
+            for (l in RadioDades.llistes) FilaOpcio(CamiIcones.NOTA, l.vista) { afegeix(l) }
             FilaOpcio(CamiIcones.AFEGEIX, t("Nova llista")) { mode = 2 }
         }
         2 -> Full(t("Nova llista"), { tanca() }) {
@@ -55,6 +55,7 @@ fun MenuAlbumArrel(b: Biblioteca) {
                 FilaOpcio(CamiIcones.PLAY, t("Reprodueix")) { Pl.aleatori = false; Pl.play(ctx, b, e, ids, 0); tanca() }
                 FilaOpcio(CamiIcones.ALEATORI, t("Aleatori")) { Pl.aleatori = true; Pl.play(ctx, b, e, ids, ids.indices.random()); tanca() }
             }
+            if (claus.isNotEmpty()) FilaOpcio(CamiIcones.CUA, t("Afegeix a la cua")) { Pl.aLaCua(ctx, claus, false); tanca() }
             FilaOpcio(CamiIcones.BIBLIOTECA, t("Obre")) { tanca(); nav.obreAlbum(e.nom) }
             if (claus.isNotEmpty()) FilaOpcio(CamiIcones.LLISTA_AFEGEIX, t("Afegeix a una llista")) { mode = 1 }
             if (!e.esLlista && claus.isNotEmpty()) FilaOpcio(CamiIcones.AMAGA, t("Amaga el joc"), M.error) {

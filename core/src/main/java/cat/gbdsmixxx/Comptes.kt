@@ -34,4 +34,18 @@ object Comptes {
     /** Els àlbums amb reproduccions, de més a menys (suma de les seves cançons): parells (clau de dades de l'àlbum, reproduccions; `Biblioteca.perNom` dona l'àlbum). */
     fun albums(): List<Pair<String, Int>> = tots().groupBy({ RadioDades.emissoraDe(it.first) }, { it.second }).map { it.key to it.value.sum() }.sortedByDescending { it.second }
     fun esborra() { DadesUsuari.v.esborraTipus(setOf(T)); versio++ }
+
+    // ---- Temps escoltat (per joc i mes) ----
+    private val TS = MagatzemUsuari.T_TEMPS
+    /** Suma `s` segons escoltats a l'àlbum de la cançó, al mes d'ara (el fil d'àudio, cada minut i en acabar la cançó). */
+    fun sumaTemps(clau: String, s: Int) {
+        if (clau.isEmpty() || s <= 0) return
+        try {
+            val c = java.util.Calendar.getInstance(); val mes = c.get(java.util.Calendar.YEAR) * 100 + c.get(java.util.Calendar.MONTH) + 1
+            val d = DadesUsuari.v; val alb = RadioDades.emissoraDe(clau)
+            synchronized(this) { d.posaInt(TS, alb, mes, d.int(TS, alb, mes) + s) }
+        } catch (e: Throwable) { }
+    }
+    /** Segons escoltats: (clau de dades de l'àlbum, mes com a any * 100 + mes, segons). */
+    fun temps(): List<Triple<String, Int, Int>> = DadesUsuari.v.totes(TS).mapNotNull { (est, mes, v) -> if (mes == null || v !is Int) null else Triple(est, mes, v) }
 }

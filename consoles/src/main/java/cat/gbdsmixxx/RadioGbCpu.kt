@@ -102,6 +102,7 @@ abstract class SinteGbBase(protected val rom: ByteArray, fps0: Double, protected
     override val volPistes: FloatArray? get() = volP
     /** Si l'anàlisi no ha trobat bucle però la cançó s'acaba sola, no en fa; si no se sap, se suposa que en fa (no s'amaguen cançons per això). */
     override val teBucle: Boolean? get() = !an.acaba
+    override val bucleSabut: Boolean get() = an.teBucle
     /** Una cançó que no fa sonar res durant 8 s (després de començar) s'ha acabat; les que fan bucle no s'aturen mai. */
     override val acabada: Boolean get() = fots > 120 && fots - ultimaNota > 480
     /** Histograma de les 12 notes de la cançó fins al primer bucle (de l'anàlisi); deixa aquest sintetitzador al principi del bucle amb una volta feta. */

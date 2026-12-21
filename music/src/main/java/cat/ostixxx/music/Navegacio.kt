@@ -51,6 +51,18 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import cat.gbdsmixxx.App
 import cat.gbdsmixxx.Comptes
 import cat.gbdsmixxx.EnPantalla
@@ -151,6 +163,7 @@ fun MusicArrel(triaFitxers: () -> Unit, triaCarpeta: () -> Unit, triaDrivers: ()
         // en acabar una cançó, la següent del mateix joc «com un disc» (2026-11-29): les voltes passen de ∞ a ×2, un sol cop (després es pot tornar a posar ∞)
         if (b != null && App.env.int("bucles_disc", 0) == 0) { if (cat.gbdsmixxx.RadioDades.bucles == 0) { cat.gbdsmixxx.RadioDades.bucles = 2; cat.gbdsmixxx.RadioDades.desa() }; App.env.putInt("bucles_disc", 1) }
     }
+    LaunchedEffect(b, SessioApp.demanada, SessioApp.ultima) { if (b != null && SessioApp.demanada && SessioApp.ultima != null) { SessioApp.demanada = false; if (!cat.gbdsmixxx.RadioMotor.sonant) SessioApp.continua(ctx, b) } }
     // Llistes automàtiques (abans a l'Inici, ara un cop per biblioteca): [bloc de càrrega] es regeneren o s'apliquen a la biblioteca d'ara (App.bib)
     val nAlbums = remember(b, App.versio) { b?.emissores?.count { !it.esLlista && it.ids.isNotEmpty() } ?: 0 }
     LaunchedEffect(b, Libretro.versio, nAlbums) {
@@ -178,7 +191,12 @@ fun MusicArrel(triaFitxers: () -> Unit, triaCarpeta: () -> Unit, triaDrivers: ()
                 val tapatBase = remember(nav) { derivedStateOf { nav.concert || nav.obertura.value >= 0.999f } }
                 val tapatJugador = remember(nav) { derivedStateOf { nav.concert } }
                 CompositionLocalProvider(LocalVisTapat provides tapatBase) {
-                Column(Modifier.fillMaxSize().statusBarsPadding().imePadding()) {
+                // amb el reproductor gran, el concert o un menú al damunt, TalkBack no ha de llegir el que hi ha a sota
+                val tapat = nav.jugador || nav.concert || nav.te(EstatNav.MENU) || nav.te(EstatNav.MENU_ALBUM)
+                val ampla = esAmpla()
+                Row(Modifier.fillMaxSize().then(if (tapat) Modifier.clearAndSetSemantics { } else Modifier).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
+                if (ampla) CarrilNav(nav.pestanya) { nav.canviaPestanya(it) }
+                Column(Modifier.weight(1f).fillMaxHeight().statusBarsPadding().imePadding()) {
                     Box(Modifier.weight(1f).fillMaxWidth()) {
                         // (2026-11-29) refer la biblioteca ja no tapa la pantalla: es continua fent servir la d'abans i, a dalt, una franja diu què passa
                         if (b == null) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Carregant() }
@@ -195,7 +213,8 @@ fun MusicArrel(triaFitxers: () -> Unit, triaCarpeta: () -> Unit, triaDrivers: ()
                     AnimatedVisibility(visible = b != null && EstatRepro.sonant, enter = slideInVertically(Moviment.suau()) { it } + fadeIn(), exit = slideOutVertically(Moviment.suau()) { it } + fadeOut()) {
                         if (b != null) MiniJugador(b)
                     }
-                    BarraNav(nav.pestanya) { nav.canviaPestanya(it) }
+                    if (ampla) Spacer(Modifier.navigationBarsPadding()) else BarraNav(nav.pestanya) { nav.canviaPestanya(it) }
+                }
                 }
                 }
                 if (b != null) CompositionLocalProvider(LocalVisTapat provides tapatJugador) { CapaJugador(b) }
@@ -260,10 +279,27 @@ private fun BarraNav(tab: Int, canvia: (Int) -> Unit) {
         noms.forEachIndexed { i, n ->
             val sel = tab == i
             val ample by animateDpAsState(if (sel) 64.dp else 32.dp, Moviment.expressiu(), label = "pastilla")
-            Column(Modifier.weight(1f).premsable(0.92f) { canvia(i) }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(Modifier.weight(1f).semantics { selected = sel }.premsable(0.92f, rol = Role.Tab) { canvia(i) }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Box(Modifier.width(ample).height(32.dp).clip(CircleShape).background(if (sel) M.suau else M.sup.copy(alpha = 0f)), contentAlignment = Alignment.Center) {
                     Icona(icones[i], if (sel) M.sobreSuau else M.tenu, 24.dp)
                 }
+                Tx(t(n), Tipus.micro, if (sel) M.text else M.tenu)
+            }
+        }
+    }
+}
+
+/** Les mateixes pestanyes en una columna a l'esquerra (pantalles amples): deixa tota l'alçada per a les llistes. */
+@Composable
+private fun CarrilNav(tab: Int, canvia: (Int) -> Unit) {
+    val noms = listOf("Inici", "Cerca", "Biblioteca")
+    val icones = listOf(CamiIcones.INICI, CamiIcones.CERCA, CamiIcones.BIBLIOTECA)
+    Column(Modifier.fillMaxHeight().width(88.dp).background(if (M.amoled) M.fons else M.sup.copy(alpha = 0.96f)).statusBarsPadding().navigationBarsPadding(),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically)) {
+        noms.forEachIndexed { i, n ->
+            val sel = tab == i
+            Column(Modifier.fillMaxWidth().semantics { selected = sel }.premsable(0.92f, rol = Role.Tab) { canvia(i) }.padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Box(Modifier.width(56.dp).height(32.dp).clip(CircleShape).background(if (sel) M.suau else M.sup.copy(alpha = 0f)), contentAlignment = Alignment.Center) { Icona(icones[i], if (sel) M.sobreSuau else M.tenu, 24.dp) }
                 Tx(t(n), Tipus.micro, if (sel) M.text else M.tenu)
             }
         }
@@ -274,7 +310,7 @@ private fun BarraNav(tab: Int, canvia: (Int) -> Unit) {
 @Composable
 fun Capcalera(titol: String, mod: Modifier = Modifier, accions: @Composable () -> Unit = {}) {
     Row(mod.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 20.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Tx(titol, Tipus.display, M.text, Modifier.weight(1f))
+        Tx(titol, Tipus.display, M.text, Modifier.weight(1f).semantics { heading() })
         accions()
     }
 }

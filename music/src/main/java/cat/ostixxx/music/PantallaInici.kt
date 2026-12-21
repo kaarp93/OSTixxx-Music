@@ -24,6 +24,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import cat.gbdsmixxx.App
 import cat.gbdsmixxx.Biblioteca
 import cat.gbdsmixxx.Comptes
@@ -97,25 +99,22 @@ private fun ContinuaEscoltant(b: Biblioteca, d: DadesInici) {
     }
 }
 
-/** Quan no sona res: la targeta gran amb l'última cançó que ha sonat; tocar-la la torna a fer sonar (amb la resta del seu àlbum o llista). */
+/** Quan no sona res: la targeta gran amb l'última cançó; tocar-la torna a posar la sessió on era (`SessioApp`: segon, ordre de l'àlbum o la llista i cua). */
 @Composable
 private fun ContinuaUltima(b: Biblioteca) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    val nom = remember(EstatRepro.sonant) { App.env.str("ultima_joc", "") }; val seq = remember(EstatRepro.sonant) { App.env.int("ultima_seq", -1) }
-    val e = remember(b, nom, App.versio) { b.emissores.firstOrNull { it.nom == nom } } ?: return
-    val ids = remember(b, e, App.versio) { EdicioLlista.perSonar(b, e, cat.gbdsmixxx.cancons(b, e)) }
-    val i = ids.indexOf(seq)
-    if (i < 0) return
-    val joc = remember(b, e, seq) { jocDeCanco(b, e, seq) } ?: return
-    val titol = remember(b, e, seq, App.versio) { b.etiq(e, seq) }
+    val s = SessioApp.ultima ?: return
+    val (joc, seq) = remember(b, s, App.versio) { SessioApp.canco(b, s) } ?: return
+    val e = remember(b, s, App.versio) { SessioApp.origen(b, s) } ?: joc
+    val titol = remember(b, joc, seq, App.versio) { b.etiq(joc, seq) }
     Row(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(Formes.gran))
-        .background(Brush.horizontalGradient(listOf(M.tint, M.sup))).then(if (M.amoled) Modifier.border(1.dp, M.contorn, RoundedCornerShape(Formes.gran)) else Modifier).premsable(0.97f) { Pl.play(ctx, b, e, ids, i) }.padding(12.dp),
+        .background(Brush.horizontalGradient(listOf(M.tint, M.sup))).then(if (M.amoled) Modifier.border(1.dp, M.contorn, RoundedCornerShape(Formes.gran)) else Modifier).premsable(0.97f) { SessioApp.continua(ctx, b) }.padding(12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         Portada(joc, Modifier.size(72.dp), Formes.petita)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Tx(t("Continua escoltant"), Tipus.micro, M.sobreSuau)
+            Tx(t("Continua escoltant") + (if (s.segons > 3) " · %d:%02d".format(s.segons / 60, s.segons % 60) else ""), Tipus.micro, M.sobreSuau)
             Tx(titol, Tipus.gran, M.text, linies = 2)
-            Tx(titolAlbum(e), Tipus.petit, M.tenu)
+            Tx(titolAlbum(e) + (if (s.cua.isNotEmpty()) " · " + t("Cua") + ": " + s.cua.size else ""), Tipus.petit, M.tenu)
         }
         Icona(CamiIcones.PLAY, M.accent, 32.dp)
     }
@@ -125,7 +124,7 @@ private fun ContinuaUltima(b: Biblioteca) {
 @Composable
 private fun Seccio(titol: String, contingut: @Composable () -> Unit) {
     Column {
-        Tx(titol, Tipus.seccio, M.text, Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp))
+        Tx(titol, Tipus.seccio, M.text, Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp).semantics { heading() })
         contingut()
     }
 }

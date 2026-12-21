@@ -318,6 +318,7 @@ abstract class SinteNesBase(protected val rom: NesRom, private val muts: Boolean
     override var ritme: Double get() = ritmeV; set(v) { ritmeV = v.coerceIn(0.25, 4.0) }
     override val tempoPropi: Boolean get() = true
     override val teBucle: Boolean? get() = !an.acaba
+    override val bucleSabut: Boolean get() = an.teBucle
     override val acabada: Boolean get() = fots > 180 && fots - ultimaNota > 600
     /** Histograma de les 12 notes de la cançó fins al primer bucle (de l'anàlisi); deixa aquest sintetitzador al principi del bucle amb una volta feta. */
     override fun analitza(maxSegons: Int): DoubleArray? { pos.salt = pos.saltAlBucle() - posFots; return an.hist }

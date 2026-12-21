@@ -102,12 +102,13 @@ fun PantallaAlbum(b: Biblioteca, e: Emissora) {
         LazyColumn(Modifier.fillMaxSize(), state = scrollRecordat("album:" + e.nom), contentPadding = PaddingValues(bottom = 24.dp)) {
             item(key = "cap", contentType = "cap") {
                 BoxWithConstraints(Modifier.fillMaxWidth()) {
-                    val costat = minOf(maxWidth * 0.64f, 280.dp)
+                    val ampla = maxWidth >= 480.dp          // pantalles amples: la portada al costat del títol
+                    val costat = if (ampla) minOf(maxWidth * 0.28f, 220.dp, (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.36f).dp) else minOf(maxWidth * 0.64f, 280.dp)
                     if (!M.amoled) Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(pal.suau, M.fons))))          // a AMOLED el fons no es tenyeix
-                    Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 60.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    val peces: @Composable (Modifier) -> Unit = { m ->
                         Portada(e, Modifier.size(costat).shadow(28.dp, RoundedCornerShape(Formes.gran)), Formes.gran)
                         Spacer(Modifier.size(22.dp))
-                        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Column(m, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Tx(titolAlbum(e), Tipus.titol, M.text, linies = 3)
                             Tx((if (e.esLlista) t("Llista") else nomConsola(consolaDe(e))) + " · " + ids.size + " " + t("cançons"), Tipus.etiqueta, M.tenu)
                             versioIcrc(e).let { if (it.isNotEmpty()) Tx(it, Tipus.etiqueta, M.tenu) }
@@ -117,6 +118,8 @@ fun PantallaAlbum(b: Biblioteca, e: Emissora) {
                             }
                         }
                     }
+                    if (ampla) Row(Modifier.fillMaxWidth().padding(start = 72.dp, end = 20.dp, top = 16.dp), verticalAlignment = Alignment.CenterVertically) { peces(Modifier.weight(1f)) }
+                    else Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 60.dp), horizontalAlignment = Alignment.CenterHorizontally) { peces(Modifier.fillMaxWidth()) }
                 }
             }
             item(key = "accions", contentType = "accions") {
@@ -241,11 +244,11 @@ private fun FilaPista(b: Biblioteca, e: Emissora, ids: List<Int>, i: Int, id: In
             BotoIcona(CamiIcones.BAIX, { if (EdicioLlista.propia(e)) EdicioLlista.mou(b, e, ids, i, 1) else Marques.mouPista(e.nom, ids, i, 1); canvia() }, mida = 40.dp, icona = 20.dp, color = M.tenu, desc = t("Mou avall"))
         } else if (esJoc) {
             val sg = if (et == 0) remember(etiq) { Marques.suggeriment(etiq) } else 0
-            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                BotoEtiqueta("C", et == 1, sg == 1, M.etCanco) { Marques.posaEtiqueta(e.nom, id, if (et == 1) 0 else 1); canvia() }
-                BotoEtiqueta("S", et == 2, sg == 2, M.etSfx) { Marques.posaEtiqueta(e.nom, id, if (et == 2) 0 else 2); canvia() }
-                BotoEtiqueta("J", et == 4, false, M.etJingle) { Marques.posaEtiqueta(e.nom, id, if (et == 4) 0 else 4); canvia() }
-                BotoEtiqueta("✗", et == 3, sg == 3, M.mal) { Marques.posaEtiqueta(e.nom, id, if (et == 3) 0 else 3); canvia() }
+            Row {
+                BotoEtiqueta("C", et == 1, sg == 1, M.etCanco, t("Cançó")) { Marques.posaEtiqueta(e.nom, id, if (et == 1) 0 else 1); canvia() }
+                BotoEtiqueta("S", et == 2, sg == 2, M.etSfx, "SFX") { Marques.posaEtiqueta(e.nom, id, if (et == 2) 0 else 2); canvia() }
+                BotoEtiqueta("J", et == 4, false, M.etJingle, "Jingle") { Marques.posaEtiqueta(e.nom, id, if (et == 4) 0 else 4); canvia() }
+                BotoEtiqueta("✗", et == 3, sg == 3, M.mal, t("Descarta")) { Marques.posaEtiqueta(e.nom, id, if (et == 3) 0 else 3); canvia() }
             }
         }
         BotoIcona(CamiIcones.MES, { nav.obreMenu(e.nom, id) }, mida = 40.dp, icona = 20.dp, color = M.tenu, desc = t("Més opcions"))

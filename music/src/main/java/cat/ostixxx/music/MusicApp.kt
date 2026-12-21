@@ -14,6 +14,7 @@ class MusicApp : Application() {
         cat.gbdsmixxx.Informe.build = BuildConfig.BUILD_ID
         RitmeRom.inicia(filesDir)                // anàlisi (bucle i durada) ja feta de les cançons de consoles, desada a disc
         Drivers.iniciaTraca(this)
+        SessioApp.inicia(this)                   // sessió per continuar on era i avisos al giny
         ProvaCompatApp.inicia()                  // «Prova compatibilitat»: prioritat del fil i memòries cau del cache drop
         // drivers: en un fil de fons es registren els experimentals compilats (tipus EXP) i es llegeixen només els índexs dels paquets binaris; la biblioteca els espera si cal
         Drivers.carregaEnFons(this) { RegistreExperimental.registra() }

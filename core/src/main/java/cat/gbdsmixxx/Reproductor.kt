@@ -36,10 +36,48 @@ object Reprod {
 
     fun reprodueix(ctx: android.content.Context, b: Biblioteca, e: Emissora, ll: List<Int>, pos: Int) {
         val id = ll.getOrNull(pos) ?: return
-        joc = e.nom
-        RadioMotor.llista = RadioMotor.Llista(ll, { x -> e.crea(x) }, { x -> b.etiq(e, x) }); RadioMotor.pos = pos
+        joc = e.nom; Cua.sona = false
+        RadioMotor.llista = RadioMotor.Llista(ll, { x -> e.crea(x) }, { x -> b.etiq(e, x) }, e.nom); RadioMotor.pos = pos
         RadioMotor.icona = Portades.pixels(ctx, e); RadioMotor.portadaNom = Portades.nomArt(e)
         RadioMotor.inicia(id, ctx, b.etiq(e, id)) { e.crea(id) }
+    }
+
+    /** Fa sonar una cançó de la cua (per clau) sense moure l'àlbum o la llista; false si ja no és a la biblioteca. */
+    fun deLaCua(ctx: android.content.Context, clau: String, entrada: Int = 0): Boolean {
+        val b = App.bib ?: return false
+        val e = b.perNom(RadioDades.emissoraDe(clau)) ?: return false; val id = RadioDades.idDe(clau)
+        if (id !in e.ids) return false
+        // sense cap àlbum en marxa, la llista és la cançó mateixa
+        if (RadioMotor.llista == null) { RadioMotor.llista = RadioMotor.Llista(listOf(id), { x -> e.crea(x) }, { x -> b.etiq(e, x) }, e.nom); RadioMotor.pos = 0 }
+        joc = e.nom; Cua.sona = true
+        RadioMotor.icona = Portades.pixels(ctx, e); RadioMotor.portadaNom = Portades.nomArt(e)
+        RadioMotor.seqActual = id; RadioMotor.versioExt++
+        RadioMotor.inicia(id, ctx, b.etiq(e, id), entrada) { e.crea(id) }
+        return true
+    }
+
+    /**
+     * S'ha editat la llista de l'usuari `nom` (treure, moure...): els números de cançó hi són posicions, així que l'ordre que sona es torna a calcular per clau. Si la que sona
+     * se n'ha tret, continua sonant com si fos de la cua i després ve la que li tocava. Al fil principal.
+     */
+    fun llistaCanviada(b: Biblioteca, nom: String, abans: List<String>, ara: List<String>) {
+        val l = RadioMotor.llista ?: return
+        if (l.joc != nom || abans == ara) return
+        val llocs = HashMap<String, ArrayDeque<Int>>(); ara.forEachIndexed { i, k -> llocs.getOrPut(k) { ArrayDeque() }.addLast(i) }
+        val nova = ArrayList<Int>(); var posNova = -1; var posAbans = -1
+        for ((i, id) in l.ids.withIndex()) {
+            val n = abans.getOrNull(id)?.let { llocs[it]?.removeFirstOrNull() }
+            if (n != null) { if (i == RadioMotor.pos) posNova = nova.size; nova.add(n) }
+            if (i == RadioMotor.pos && n == null) posAbans = nova.size - 1
+        }
+        val clauAra = l.ids.getOrNull(RadioMotor.pos)?.let { abans.getOrNull(it) }
+        RadioMotor.llista = RadioMotor.Llista(nova, l.crea, l.etiqueta, nom)
+        RadioMotor.pos = if (posNova >= 0) posNova else posAbans
+        if (joc == nom && !Cua.sona) {
+            if (posNova >= 0) RadioMotor.seqActual = nova[posNova]
+            else clauAra?.let { k -> b.perNom(RadioDades.emissoraDe(k))?.let { e -> joc = e.nom; RadioMotor.seqActual = RadioDades.idDe(k); Cua.sona = true } }
+        }
+        RadioMotor.versioExt++
     }
 }
 

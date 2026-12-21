@@ -16,6 +16,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -54,6 +57,8 @@ object PestanyesJugador {
         registra(PestanyaJugador("efectes", "Efectes", CamiIcones.EQ, activa = { EfectesRadio.algunActiu }) { PanellEfectes() })          // substitueix l'antiga «Equalitzador» (bloc 4)
         registra(PestanyaJugador("canals", "Canals", CamiIcones.CANALS) { PanellCanals() })
         registra(PestanyaJugador("bucles", "Bucles", CamiIcones.BUCLE, activa = { RadioDades.bucles > 0 || RadioDades.tempsMax > 0 }, etiqueta = { etiquetaBucles() }) { OpcionsBucles() })
+        registra(PestanyaJugador("dormir", "Temporitzador", CamiIcones.LLUNA, activa = { EstatRepro.dormMin > 0 || EstatRepro.dormFinal },
+            etiqueta = { if (EstatRepro.dormMin > 0) "${EstatRepro.dormMin} min" else "" }) { PanellDormir() })
         registra(PestanyaJugador("visual", "Visual", CamiIcones.VISUAL) { OpcionsVisual(true) })
         // mode comparació (2026-11-17): drivers del mateix joc i amb/sense efectes, a la mateixa posició; el xip diu «B» si sona alguna cosa que no és l'original
         registra(PestanyaJugador("compara", "Compara", CamiIcones.COMPARA, activa = { Comparacio.sonant != null || EstatRepro.senseEfectes },
@@ -78,6 +83,7 @@ fun OpcionsBucles() {
     Segmentat(OPCIONS_VOLTES.map { if (it == 0) "∞" else "×$it" }, OPCIONS_VOLTES.indexOf(v).coerceAtLeast(0)) { i -> v = OPCIONS_VOLTES[i]; RadioDades.bucles = v; RadioDades.desa() }
     Tx(t("Temps màxim"), Tipus.etiqueta, M.tenu)
     Segmentat(OPCIONS_TEMPS.map { if (it == 0) "∞" else "${it / 60} min" }, OPCIONS_TEMPS.indexOf(m).coerceAtLeast(0)) { i -> m = OPCIONS_TEMPS[i]; RadioDades.tempsMax = m; RadioDades.desa() }
+    OpcioFosa()
 }
 
 /** Forma (barres, oscil·loscopi, barres i ones), estil d'època, color i font del visualitzador, amb una vista prèvia (el mateix a Ajustos i al reproductor). */
@@ -124,7 +130,7 @@ private fun PanellCanals() {
             val muda = v.let { RadioMotor.muts[k] }
             val m = Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(Formes.petita))
             if (!activa) Box(m.background(M.supAlta.copy(alpha = 0.4f)))
-            else Box(m.background(if (muda) M.supAlta else M.accent).premsable(0.9f) { RadioMotor.muts[k] = !RadioMotor.muts[k]; v++ }, contentAlignment = Alignment.Center) {
+            else Box(m.background(if (muda) M.supAlta else M.accent).semantics { contentDescription = t("Canal") + " ${k + 1}"; toggleableState = androidx.compose.ui.state.ToggleableState(!muda) }.premsable(0.9f, rol = androidx.compose.ui.semantics.Role.Switch) { RadioMotor.muts[k] = !RadioMotor.muts[k]; v++ }, contentAlignment = Alignment.Center) {
                 Tx("${k + 1}", Tipus.cosFort, if (muda) M.tenu else M.sobreAccent)
             }
         }

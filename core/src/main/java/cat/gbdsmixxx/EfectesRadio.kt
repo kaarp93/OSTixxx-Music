@@ -80,9 +80,14 @@ object EfectesRadio {
     fun restauraConsola(c: String) { val d = perDefecte(c); val a = valorsDe(c); for (i in 0..3) a[i] = d[i]; synchronized(cache) { bruts.add(c) }; programaDesa() }
 
     /** Copia l'estat a la cadena del fil d'àudio (un cop per bloc: cap assignació). */
-    fun configura(c: CadenaEfectes) {
+    fun configura(c: CadenaEfectes) = configura(c, perCons)
+    /** El mateix amb els valors de la consola d'una emissora concreta (exportació, que no depèn del que sona). */
+    fun configuraPer(c: CadenaEfectes, nom: String) {
+        val k = try { resolConsola?.invoke(nom) ?: "" } catch (e: Throwable) { "" }
+        configura(c, if (k.isEmpty()) FloatArray(4) else valorsDe(k))
+    }
+    private fun configura(c: CadenaEfectes, p: FloatArray) {
         for (k in 0 until BANDES) c.eq.posa(k, eq[k])
-        val p = perCons
         c.chorus.mix = p[CHORUS]; c.reverb.wet = p[REVERB]; c.reverb.sala = p[SALA]; c.reverb.amortiment = p[AMORT]
         c.amplada = amplada; c.balanc = balanc; c.mono = mono; c.limita = limita
     }

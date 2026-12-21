@@ -22,6 +22,8 @@ object EdicioLlista {
         if (!propia(e)) ids else ids.filter { it == tocada || !inactiva(b, e, it) }
 
     private fun fet(b: Biblioteca) { RadioDades.desa(); b.refaLlistes(); App.versio++ }
+    /** El mateix quan han canviat les cançons o l'ordre: si la llista és la que sona, l'ordre que sona també es posa al dia. */
+    private fun fet(b: Biblioteca, l: RadioDades.Llista, abans: List<String>) { fet(b); cat.gbdsmixxx.Reprod.llistaCanviada(b, "LLISTA_" + RadioDades.llistes.indexOf(l), abans, l.cancons.toList()) }
 
     /** Activa o desactiva aquestes cançons. */
     fun posaInactiva(b: Biblioteca, e: Emissora, ids: Collection<Int>, v: Boolean) {
@@ -37,8 +39,8 @@ object EdicioLlista {
         val treure = ids.filter { it in abans.indices }.toSet()
         if (treure.isEmpty()) return null
         val nova = abans.filterIndexed { i, _ -> i !in treure }
-        l.cancons.clear(); l.cancons.addAll(nova); fet(b)
-        return { if (RadioDades.llistes.contains(l)) { l.cancons.clear(); l.cancons.addAll(abans); fet(b) } }
+        l.cancons.clear(); l.cancons.addAll(nova); fet(b, l, abans)
+        return { if (RadioDades.llistes.contains(l)) { val ara = l.cancons.toList(); l.cancons.clear(); l.cancons.addAll(abans); fet(b, l, ara) } }
     }
 
     /** Mou la cançó `ids[i]` una posició (`d` = -1 amunt, +1 avall) entre les que es veuen (`ids`). */
@@ -48,8 +50,9 @@ object EdicioLlista {
         if (i !in ids.indices || j !in ids.indices) return
         val a = ids[i]; val c = ids[j]
         if (a !in l.cancons.indices || c !in l.cancons.indices) return
+        val abans = l.cancons.toList()
         val x = l.cancons[a]; l.cancons[a] = l.cancons[c]; l.cancons[c] = x
-        fet(b)
+        fet(b, l, abans)
     }
 
     /** Mou de cop les cançons triades una posició (`d` = -1 amunt, +1 avall); retorna els ids nous de les triades. */
@@ -63,11 +66,11 @@ object EdicioLlista {
         }
         if (ordre == ids) return triades
         // les posicions que es veuen (`ids`, ordenades) reben les cançons en l'ordre nou
-        val claus = ordre.map { l.cancons[it] }
+        val abans = l.cancons.toList(); val claus = ordre.map { l.cancons[it] }
         val llocs = ids.sorted()
         val noves = HashSet<Int>()
         for ((k, pos) in llocs.withIndex()) { l.cancons[pos] = claus[k]; if (ordre[k] in triades) noves.add(pos) }
-        fet(b)
+        fet(b, l, abans)
         return noves
     }
 }
