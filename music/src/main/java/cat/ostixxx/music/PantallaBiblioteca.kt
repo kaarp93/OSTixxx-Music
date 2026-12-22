@@ -50,7 +50,7 @@ fun FilaAlbum(e: Emissora, toc: () -> Unit) {
         Portada(e, Modifier.size(58.dp), Formes.petita)
         Column(Modifier.weight(1f)) {
             Tx(titolAlbum(e), Tipus.cosFort, M.text, linies = 2)
-            Tx((if (e.esLlista) t("Llista") else nomConsola(consolaDe(e))) + " · " + e.ids.size + " " + t("cançons") + versioIcrc(e).let { if (it.isEmpty()) "" else " · $it" }, Tipus.petit, M.tenu, linies = 2)
+            Tx((if (e.esLlista) t("Llista") else nomConsola(consolaDe(e))) + " · " + nCancons(e.ids.size) + versioIcrc(e).let { if (it.isEmpty()) "" else " · $it" }, Tipus.petit, M.tenu, linies = 2)
         }
     }
 }

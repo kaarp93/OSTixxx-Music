@@ -187,6 +187,12 @@ fun MusicArrel(triaFitxers: () -> Unit, triaCarpeta: () -> Unit, triaDrivers: ()
                 drawRect(M.fons)
                 drawRect(Brush.verticalGradient(listOf(M.fonsAlt, M.fons), endY = size.height * 0.45f), size = size.copy(height = size.height * 0.45f))
             }) {
+                // la portada difuminada: la de l'àlbum obert (forta) o, a la resta de pantalles, la del joc que sona (suau)
+                if (b != null) {
+                    val nomObert = nav.superior?.clau?.takeIf { it.startsWith("album:") }?.removePrefix("album:")
+                    val obertE = remember(b, nomObert, App.versio) { nomObert?.let { n -> b.emissores.firstOrNull { it.nom == n } } }
+                    if (nomObert != null) FonsPortada(obertE, 0.75f, 0.62f) else FonsPortada(if (EstatRepro.sonant) actual else null, 0.45f, 0.45f)
+                }
                 // visualitzadors tapats (vegeu `LocalVisTapat`): els de sota el reproductor gran obert del tot o el concert, i els del reproductor gran sota el concert
                 val tapatBase = remember(nav) { derivedStateOf { nav.concert || nav.obertura.value >= 0.999f } }
                 val tapatJugador = remember(nav) { derivedStateOf { nav.concert } }

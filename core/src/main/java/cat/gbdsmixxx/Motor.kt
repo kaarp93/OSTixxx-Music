@@ -44,6 +44,19 @@ object OscMestre {
     }
 }
 
+/** Les últimes mostres del so total (mono, de -1 a 1) per a l'anàlisi de freqüències de les barres. Només es llegeix el so: no el canvia. */
+object SoVis {
+    const val N = 4096
+    val buf = FloatArray(N)
+    @Volatile var pos = 0
+    @Volatile var taux = 32768
+    fun alimenta(b: ShortArray, frames: Int, tx: Int) {
+        var p = pos
+        for (i in 0 until frames) { buf[p] = (b[2 * i] + b[2 * i + 1]) / 65536f; p = (p + 1) and (N - 1) }
+        taux = tx; pos = p
+    }
+}
+
 /** Nota de bateria General MIDI per a un cop de soroll segons el rellotge del soroll en Hz: 42 plat (agut o soroll curt, metàl·lic), 38 caixa, 36 bombo. És una tria nostra: el xip no té instruments. */
 fun notaSoroll(hz: Double, curt: Boolean): Int = if (curt || hz >= 100000.0) 42 else if (hz >= 12000.0) 38 else 36
 
@@ -642,6 +655,7 @@ object RadioMotor {
                         }
                     }
                     Espectre.actualitza(buf, 512, si.taux)
+                    if (EnPantalla.v) SoVis.alimenta(buf, 512, si.taux)
                     if (Oscil.visible && EnPantalla.v) OscMestre.alimenta(buf, 512)
                     if (enFade) {
                         for (k in 0 until 512) { val g = (fade - k).coerceAtLeast(0L).toFloat() / fadeTotal; buf[2 * k] = (buf[2 * k] * g).toInt().toShort(); buf[2 * k + 1] = (buf[2 * k + 1] * g).toInt().toShort() }

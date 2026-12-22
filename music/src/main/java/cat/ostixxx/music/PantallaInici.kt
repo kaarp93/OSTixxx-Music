@@ -22,6 +22,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.heading
@@ -150,12 +151,12 @@ private fun TargetaLlista(b: Biblioteca, e: Emissora, obre: () -> Unit) {
     }
     val nav = LocalNav.current
     Column(Modifier.width(156.dp).premsable(0.95f, vibra = false, llarg = { nav.obreMenuAlbum(e.nom) }) { obre() }, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Box(Modifier.size(156.dp).clip(RoundedCornerShape(Formes.mitjana)).background(M.sup)) {
+        Box(Modifier.size(156.dp).shadow(if (M.amoled) 0.dp else 10.dp, RoundedCornerShape(Formes.mitjana)).clip(RoundedCornerShape(Formes.mitjana)).background(M.sup)) {
             if (portades.size >= 4) Column { for (r in 0..1) Row { for (c in 0..1) Portada(portades[r * 2 + c], Modifier.size(78.dp), 0.dp) } }
             else if (portades.isNotEmpty()) Portada(portades[0], Modifier.size(156.dp), 0.dp)
         }
         Tx(titolAlbum(e), Tipus.cosFort, M.text, linies = 2)
-        Tx(e.ids.size.toString() + " " + t("cançons"), Tipus.petit, M.tenu)
+        Tx(nCancons(e.ids.size), Tipus.petit, M.tenu)
     }
 }
 

@@ -49,7 +49,7 @@ fun MenuAlbumArrel(b: Biblioteca) {
         else -> Full(titolAlbum(e), { tanca() }) {
             Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Portada(e, Modifier.size(48.dp), Formes.petita)
-                Tx(ids.size.toString() + " " + t("cançons"), Tipus.etiqueta, M.tenu, Modifier.weight(1f))
+                Tx(nCancons(ids.size), Tipus.etiqueta, M.tenu, Modifier.weight(1f))
             }
             if (ids.isNotEmpty()) {
                 FilaOpcio(CamiIcones.PLAY, t("Reprodueix")) { Pl.aleatori = false; Pl.play(ctx, b, e, ids, 0); tanca() }

@@ -90,7 +90,7 @@ fun MiniJugador(b: Biblioteca) {
     val s = sonantAra(b)
     val amagaPortada by remember { derivedStateOf { nav.obertura.value > 0f } }
     Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)) {
-        Column(Modifier.fillMaxWidth().superficie(M.supAlta, RoundedCornerShape(Formes.mitjana))
+        Column(Modifier.fillMaxWidth().superficie(M.supAlta, RoundedCornerShape(Formes.mitjana)).drawBehind { if (!M.amoled) drawRect(Brush.horizontalGradient(listOf(M.suau.copy(alpha = 0.75f), M.suau.copy(alpha = 0f)))) }
             .pointerInput(Unit) { detectVerticalDragGestures { _, d -> if (d < -12f) nav.obreJugador() } }
             .premsable(0.98f, vibra = false) { nav.obreJugador() }) {
             Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -137,7 +137,7 @@ fun CapaJugador(b: Biblioteca) {
         Box(Modifier.fillMaxSize().graphicsLayer { translationY = (1f - p.value) * altPx }.drawBehind {
             drawRect(M.fons)
             if (!M.amoled) drawRect(Brush.verticalGradient(listOf(M.suau, M.fons), endY = size.height * 0.7f))          // a AMOLED, negre pur
-        }.tapaTocs())
+        }.tapaTocs()) { FonsPortada(s.joc, 0.85f, 0.85f) }
         // contingut (apareix quan el full és gairebé dalt)
         Box(Modifier.fillMaxSize().then(if (nav.panell != null) Modifier.clearAndSetSemantics { } else Modifier).graphicsLayer { alpha = ((p.value - 0.45f) / 0.55f).coerceIn(0f, 1f) }) {
             ContingutJugador(b, s, arrossega = { d ->
@@ -288,7 +288,8 @@ private fun BarraProgres() {
                 val f = if (arr >= 0f) arr else if (bt >= 0 && mx > 0) (bt / mx).coerceIn(0.0, 1.0).toFloat() else (RadioMotor.segonsActuals / durada).coerceIn(0.0, 1.0).toFloat()
                 val g = gruix.dp.toPx(); val y = (size.height - g) / 2f
                 drawRoundRect(M.pista, Offset(0f, y), Size(size.width, g), CornerRadius(g / 2f))
-                drawRoundRect(M.accent, Offset(0f, y), Size(size.width * f, g), CornerRadius(g / 2f))
+                drawRoundRect(Brush.horizontalGradient(listOf(M.accent.copy(alpha = 0.55f), M.accent), endX = (size.width * f).coerceAtLeast(1f)), Offset(0f, y), Size(size.width * f, g), CornerRadius(g / 2f))
+                drawCircle(M.accent.copy(alpha = 0.28f), g * (if (arr >= 0f) 2.2f else 1.7f), Offset(size.width * f, size.height / 2f))
                 drawCircle(M.text, if (arr >= 0f) g * 1.1f else g * 0.9f, Offset(size.width * f, size.height / 2f))
             })
         Row(Modifier.fillMaxWidth().offset(y = (-10).dp), horizontalArrangement = Arrangement.SpaceBetween) {

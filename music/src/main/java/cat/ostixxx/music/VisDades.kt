@@ -17,13 +17,14 @@ class EspectreVis(val maxCols: Int = 96) {
     var quiet = true; private set
 
     /**
-     * Un pas de `dt` segons. `brut` = espectre del motor (0-1, energia; `lineal` = nivells per canal, ja lineals); `actiu` = sona i no és en pausa.
+     * Un pas de `dt` segons. `directe` = `brut` ja porta el nivell de cada columna (`Freq`). `brut` = espectre del motor (0-1, energia; `lineal` = nivells per canal, ja lineals); `actiu` = sona i no és en pausa.
      */
-    fun avanca(brut: FloatArray?, nBrut: Int, cols0: Int, actiu: Boolean, dt: Float, lineal: Boolean = false) {
+    fun avanca(brut: FloatArray?, nBrut: Int, cols0: Int, actiu: Boolean, dt: Float, lineal: Boolean = false, directe: Boolean = false) {
         val c = cols0.coerceIn(1, maxCols)
         if (c != cols) { cols = c }
         if (!actiu || brut == null || nBrut <= 0) java.util.Arrays.fill(obj, 0, c, 0f)
         else for (k in 0 until c) {
+            if (directe) { obj[k] = if (k < nBrut) brut[k].coerceIn(0f, 1f) else 0f; continue }
             val v = interpola(brut, nBrut, k, c)
             obj[k] = if (lineal) (v * 1.4f).coerceIn(0f, 1f) else nivellDb(v)
         }
@@ -137,4 +138,77 @@ object ColorsVis {
 
     /** To de la columna `k` de `n` a l'arc de Sant Martí (del vermell al violeta). */
     fun toArc(k: Int, n: Int): Float = if (n <= 1) 0f else 280f * k / (n - 1)
+}
+
+/**
+ * Freqüències del so per a les barres (2026-12-22). Abans totes les barres sortien de 12 bandes molt barrejades i amb el guany saturat, i feien una paret. Ara: transformada de
+ * Fourier de les últimes 2048 mostres, columnes repartides per octaves (de 50 Hz a 12 kHz), els aguts compensats (la música en té menys) i un guany que segueix el volum
+ * de la cançó, perquè el dibuix ocupi l'alçada tant si sona fluix com fort.
+ */
+class Freq {
+    private val n = 2048
+    private val re = FloatArray(n); private val im = FloatArray(n)
+    private val finestra = FloatArray(n) { (0.5 - 0.5 * Math.cos(2 * Math.PI * it / (n - 1))).toFloat() }
+    private val cs = FloatArray(n / 2) { Math.cos(2 * Math.PI * it / n).toFloat() }
+    private val sn = FloatArray(n / 2) { -Math.sin(2 * Math.PI * it / n).toFloat() }
+    private val mag = FloatArray(n / 2)          // energia de cada freqüència
+    private var ref = TERRA
+    private var out = FloatArray(0)
+
+    /** Analitza l'anell `b` (mida potència de 2; `pos` = on s'escriurà la mostra següent). `dt` = segons des de l'última anàlisi. */
+    fun analitza(b: FloatArray, pos: Int, taux: Int, dt: Float) {
+        val m = b.size - 1
+        for (i in 0 until n) { re[i] = b[(pos - n + i) and m] * finestra[i]; im[i] = 0f }
+        var j = 0
+        for (i in 1 until n) { var bit = n shr 1; while (j and bit != 0) { j = j xor bit; bit = bit shr 1 }; j = j or bit; if (i < j) { val t = re[i]; re[i] = re[j]; re[j] = t } }
+        var len = 2
+        while (len <= n) {
+            val mig = len / 2; val pas = n / len; var i = 0
+            while (i < n) {
+                for (k in 0 until mig) {
+                    val c = cs[k * pas]; val s = sn[k * pas]; val q = i + k + mig
+                    val xr = re[q] * c - im[q] * s; val xi = re[q] * s + im[q] * c
+                    re[q] = re[i + k] - xr; im[q] = im[i + k] - xi; re[i + k] += xr; im[i + k] += xi
+                }
+                i += len
+            }
+            len = len shl 1
+        }
+        val esc = 16f / (n.toFloat() * n)          // un to pur a tota escala fa 1 (0 dB)
+        var top = -200f
+        for (k in 1 until n / 2) {
+            mag[k] = (re[k] * re[k] + im[k] * im[k]) * esc
+            val f = k * taux / n.toFloat(); if (f in FMIN..FMAX) top = maxOf(top, dB(mag[k], f))
+        }
+        ref = if (top > ref) ref + (top - ref) * (1f - Math.exp(-dt / 0.05).toFloat()) else maxOf(top, ref - 5f * dt)
+        if (ref < TERRA) ref = TERRA
+        this.taux = taux
+    }
+    private var taux = 32768
+
+    /** Nivell (0-1) de `cols` columnes, de greus a aguts. L'array es reaprofita a la crida següent. */
+    fun nivells(cols: Int): FloatArray {
+        if (out.size != cols) out = FloatArray(cols)
+        val fmax = minOf(FMAX, taux * 0.46f); val hz = taux / n.toFloat()
+        val oct = Math.log((fmax / FMIN).toDouble())
+        for (c in 0 until cols) {
+            val f0 = FMIN * Math.exp(oct * c / cols).toFloat(); val f1 = FMIN * Math.exp(oct * (c + 1) / cols).toFloat()
+            val a = f0 / hz; val b = f1 / hz
+            var e = 0f
+            val ka = Math.ceil(a.toDouble()).toInt(); val kb = Math.ceil(b.toDouble()).toInt() - 1
+            for (k in ka..kb) if (k in 1 until n / 2) e = maxOf(e, mag[k])
+            if (kb < ka) { val x = (a + b) / 2f; val i = x.toInt().coerceIn(1, n / 2 - 2); val t = (x - i).coerceIn(0f, 1f); e = mag[i] * (1f - t) + mag[i + 1] * t }          // columnes més estretes que una freqüència
+            val v = ((dB(e, (f0 + f1) / 2f) - ref + MARGE) / MARGE).coerceIn(0f, 1f)
+            out[c] = Math.pow(v.toDouble(), 1.35).toFloat()
+        }
+        return out
+    }
+
+    companion object {
+        const val FMIN = 50f; const val FMAX = 12000f
+        /** dB que es veuen per sota del màxim, i volum mínim a partir del qual ja no s'infla. */
+        private const val MARGE = 40f; private const val TERRA = -48f
+        /** Decibels d'una energia, amb +3 dB per octava per compensar que els aguts sempre en porten menys. */
+        private fun dB(e: Float, f: Float): Float = (10.0 * Math.log10(e + 1e-12) + 3.0 * Math.log(f / 1000.0) / Math.log(2.0)).toFloat()
+    }
 }

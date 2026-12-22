@@ -7,7 +7,7 @@ val TEXTOS_MUSIC = listOf(
     arrayOf("Bon dia", "Good morning", "Buenos días"), arrayOf("Bona tarda", "Good afternoon", "Buenas tardes"), arrayOf("Bona nit", "Good evening", "Buenas noches"),
     arrayOf("Els teus àlbums", "Your albums", "Tus álbumes"), arrayOf("Les teves llistes", "Your playlists", "Tus listas"),
     arrayOf("Importa ROMs o fitxers de música per començar", "Import ROMs or music files to get started", "Importa ROMs o archivos de música para empezar"),
-    arrayOf("cançons", "songs", "canciones"), arrayOf("Àlbum", "Album", "Álbum"), arrayOf("Llista", "Playlist", "Lista"),
+    arrayOf("cançons", "songs", "canciones"), arrayOf("cançó", "song", "canción"), arrayOf("Àlbum", "Album", "Álbum"), arrayOf("Llista", "Playlist", "Lista"),
     arrayOf("Aleatori", "Shuffle", "Aleatorio"), arrayOf("Afegeix a una llista", "Add to a playlist", "Añadir a una lista"), arrayOf("Treu de la llista", "Remove from playlist", "Quitar de la lista"),
     arrayOf("Reproduint", "Now playing", "Reproduciendo"), arrayOf("Ajustos", "Settings", "Ajustes"), arrayOf("Cap resultat", "No results", "Sin resultados"),
     arrayOf("Cançons", "Songs", "Canciones"), arrayOf("Cerca cançons i àlbums", "Search songs and albums", "Buscar canciones y álbumes"),

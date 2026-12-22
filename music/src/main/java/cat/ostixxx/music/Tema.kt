@@ -181,6 +181,9 @@ fun Tx(s: String, estil: TextStyle, color: Color = M.text, mod: Modifier = Modif
 /** Nom que es mostra: `vista`, que porta l'etiqueta del driver («Joc - Auto», «Joc - Exp») quan la ROM en té més d'un (abans es mostrava `iconaNom`, el títol net, i l'etiqueta no es veia mai). */
 fun titolAlbum(e: Emissora) = e.vista
 
+/** «1 cançó», «8 cançons». */
+fun nCancons(n: Int): String = n.toString() + " " + cat.gbdsmixxx.t(if (n == 1) "cançó" else "cançons")
+
 /** Regions i revisions del nom de libretro/No-Intro, p. ex. «Mega Man 6 (USA) (Rev 1)» → «USA · Rev 1»; buit si no hi ha dades de libretro. */
 fun versioDeNom(nom: String): String = Regex("\\(([^)]*)\\)").findAll(nom).map { it.groupValues[1].trim() }.filter { it.isNotEmpty() }.joinToString(" · ")
 

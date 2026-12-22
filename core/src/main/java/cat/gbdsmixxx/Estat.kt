@@ -457,6 +457,8 @@ object Portades {
         val p = pixels(ctx, e) ?: return null
         return try { Bitmap.createBitmap(p, 32, 32, Bitmap.Config.ARGB_8888) } catch (ex: Throwable) { null }
     }
+    /** Ja se sap si l'àlbum té portada o no (`bitmap` ja no és «encara es carrega»). */
+    fun sabuda(e: Emissora): Boolean = cache.get(e.clauDades) != null
     fun bitmap(ctx: Context, e: Emissora): Bitmap? {
         cache.get(e.clauDades)?.let { return it.bm }
         if (Looper.myLooper() == Looper.getMainLooper()) {

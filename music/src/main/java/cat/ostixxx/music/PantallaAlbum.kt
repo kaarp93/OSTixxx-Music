@@ -31,7 +31,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -104,13 +103,12 @@ fun PantallaAlbum(b: Biblioteca, e: Emissora) {
                 BoxWithConstraints(Modifier.fillMaxWidth()) {
                     val ampla = maxWidth >= 480.dp          // pantalles amples: la portada al costat del títol
                     val costat = if (ampla) minOf(maxWidth * 0.28f, 220.dp, (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.36f).dp) else minOf(maxWidth * 0.64f, 280.dp)
-                    if (!M.amoled) Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(pal.suau, M.fons))))          // a AMOLED el fons no es tenyeix
                     val peces: @Composable (Modifier) -> Unit = { m ->
                         Portada(e, Modifier.size(costat).shadow(28.dp, RoundedCornerShape(Formes.gran)), Formes.gran)
                         Spacer(Modifier.size(22.dp))
                         Column(m, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Tx(titolAlbum(e), Tipus.titol, M.text, linies = 3)
-                            Tx((if (e.esLlista) t("Llista") else nomConsola(consolaDe(e))) + " · " + ids.size + " " + t("cançons"), Tipus.etiqueta, M.tenu)
+                            Tx((if (e.esLlista) t("Llista") else nomConsola(consolaDe(e))) + " · " + nCancons(ids.size), Tipus.etiqueta, M.tenu)
                             versioIcrc(e).let { if (it.isNotEmpty()) Tx(it, Tipus.etiqueta, M.tenu) }
                             val dades = info?.let { i -> listOf(i.genere, i.saga, i.desenvolupador).filter { it.isNotEmpty() } } ?: emptyList()
                             if (dades.isNotEmpty()) Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {

@@ -94,7 +94,7 @@ object ColorsAlbum {
         val ctx = LocalContext.current
         @Suppress("UNUSED_VARIABLE") val v = versio
         cache[e.clauDades]?.let { return if (it == 0) null else it }
-        val bm = Portades.bitmap(ctx, e) ?: return null
+        val bm = Portades.bitmap(ctx, e) ?: return if (Portades.sabuda(e)) PortadaFeta.llavor(e) else null          // sense portada: el color de la que es dibuixa
         if (enCurs.add(e.clauDades)) {
             val nom = e.clauDades
             exec.execute {

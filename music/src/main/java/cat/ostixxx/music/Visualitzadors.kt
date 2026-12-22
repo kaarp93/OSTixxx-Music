@@ -24,6 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -36,7 +37,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import cat.gbdsmixxx.App
-import cat.gbdsmixxx.Espectre
 import cat.gbdsmixxx.OscDades
 import cat.gbdsmixxx.OscMestre
 import cat.gbdsmixxx.Oscil
@@ -44,7 +44,7 @@ import cat.gbdsmixxx.RadioMotor
 
 /**
  * Visualitzadors (rework de l'autor, 2026-11-17): **sense fons** (dibuixats directament sobre la pantalla), **en color** (9 colors + «Color del joc», Ajustos),
- * barres sempre fetes de **blocs quadrats** i tres formes: barres, oscil·loscopi i «Barres i ones» (a l'estil del Windows Media Player).
+ * barres llises i arrodonides a l'època 2020's (l'autor, 2026-12-22: els blocs quadrats no li agraden) i de blocs a les altres tres, i tres formes: barres, oscil·loscopi i «Barres i ones» (a l'estil del Windows Media Player).
  * Les èpoques (90's VMU, 2000's LCD, 2010's LED, 2020's detallat) canvien la mida i el tractament dels blocs i de la traça.
  * Les dades es llegeixen de nou a cada fotograma (60 fps) amb `EspectreVis` i `OnaVis` (Kotlin pur, provats a JVM); sense so, cauen i es queden quiets (el rellotge s'atura).
  */
@@ -125,6 +125,18 @@ internal class Pintor {
     }
     /** Rampa de la columna `k` (de `n`). */
     fun de(k: Int, n: Int): Array<Color> = if (rampes.size <= 1) rampes[0] else rampes[(k * rampes.size / n.coerceAtLeast(1)).coerceIn(0, rampes.size - 1)]
+    private var brDe: Array<Array<Color>>? = null; private var brT = 0f; private var brB = 0f; private var brF = 0f
+    private var cos: Array<Brush> = emptyArray(); private var reflex: Array<Brush> = emptyArray()
+    /** Degradat vertical de cada rampa per a les barres llises (de `top` a `baix`) i el del reflex (de `baix` a `fons`); es refan només si canvien els colors o la mida. */
+    fun pinzells(top: Float, baix: Float, fons: Float) {
+        if (brDe === rampes && brT == top && brB == baix && brF == fons) return
+        brDe = rampes; brT = top; brB = baix; brF = fons
+        cos = Array(rampes.size) { i -> val r = rampes[i]; Brush.verticalGradient(0f to r[2], 0.45f to r[1], 1f to r[0], startY = top, endY = baix) }
+        reflex = Array(rampes.size) { i -> val r = rampes[i]; Brush.verticalGradient(0f to r[0].copy(alpha = 0.30f), 1f to r[0].copy(alpha = 0f), startY = baix, endY = fons) }
+    }
+    private fun ix(k: Int, n: Int) = if (rampes.size <= 1) 0 else (k * rampes.size / n.coerceAtLeast(1)).coerceIn(0, rampes.size - 1)
+    fun pinzell(k: Int, n: Int): Brush = cos[ix(k, n)]
+    fun pinzellReflex(k: Int, n: Int): Brush = reflex[ix(k, n)]
     /** Color d'una alçada `f` (0 baix, 1 dalt) dins la rampa. */
     fun alcada(r: Array<Color>, f: Float): Color = if (f < 0.55f) r[0] else if (f < 0.82f) r[1] else r[2]
 
@@ -151,7 +163,7 @@ private fun DrawScope.bloc(estil: Int, compacte: Boolean): Pair<Float, Float> {
     return c to gap
 }
 
-/** Barres de blocs quadrats (també a la vista prèvia i al mini reproductor). `mirall` = reflex a sota (reproductor gran, època 2020's). */
+/** Barres (també a la vista prèvia i al mini reproductor). `mirall` = reflex a sota (reproductor gran, època 2020's). */
 @Composable
 fun Barres(mod: Modifier, color: Color, mirall: Boolean = false) {
     val m = remember { Model() }
@@ -165,17 +177,28 @@ fun Barres(mod: Modifier, color: Color, mirall: Boolean = false) {
     }
 }
 
+/** L'anàlisi de freqüències, una sola vegada per tros de so encara que hi hagi diversos visualitzadors a la pantalla. */
+internal object FreqUi {
+    private val f = Freq(); private var pos = -1; private var t = 0L
+    fun nivells(cols: Int): FloatArray {
+        val p = cat.gbdsmixxx.SoVis.pos
+        if (p != pos) { val ara = System.nanoTime(); f.analitza(cat.gbdsmixxx.SoVis.buf, p, cat.gbdsmixxx.SoVis.taux, ((ara - t) / 1e9f).coerceIn(0f, 0.1f)); pos = p; t = ara }
+        return f.nivells(cols)
+    }
+}
+
 /** Dibuixa les barres a la franja [top, top + alt]. */
 private fun DrawScope.dibuixaBarres(m: Model, joc: Color, estil: Int, mirall: Boolean, alt: Float, top: Float, compacte: Boolean = false, dtExt: Float = -1f) {
+    if (estil == 3) { barresLlises(m, joc, mirall, alt, top, dtExt); return }
     val (c, gap) = bloc(estil, compacte || alt < 40.dp.toPx())
     val pas = c + gap
     val ampleCol = if (estil == 0) 2 * c + gap else c                  // VMU: columnes de 2 píxels
     val cols = ((size.width + gap * 2) / (ampleCol + (if (estil == 0) gap * 2 else gap))).toInt().coerceIn(1, m.esp.maxCols)
-    val altUtil = if (mirall) alt * 0.78f else alt
+    val altUtil = if (mirall) alt * 0.76f else alt
     val files = (altUtil / pas).toInt().coerceAtLeast(1)
     val canal = if (Vis.canal) RadioMotor.nivVis else null
-    val brut = canal ?: Espectre.valors
-    m.esp.avanca(brut, brut.size, cols, EstatRepro.actiu, if (dtExt >= 0f) dtExt else 1f / 60f, lineal = canal != null)
+    val brut = canal ?: FreqUi.nivells(cols)
+    m.esp.avanca(brut, brut.size, cols, EstatRepro.actiu, if (dtExt >= 0f) dtExt else 1f / 60f, lineal = canal != null, directe = canal == null)
     m.pintor.prepara(Vis.color, joc, M.fons, M.fosc, cols)
     val ampleTot = cols * ampleCol + (cols - 1) * (if (estil == 0) gap * 2 else gap)
     val x0 = (size.width - ampleTot) / 2f
@@ -192,11 +215,14 @@ private fun DrawScope.dibuixaBarres(m: Model, joc: Color, estil: Int, mirall: Bo
             val ences = f < encesos
             when (estil) {
                 // sense fons: els blocs apagats no es dibuixen; només la fila de baix, molt tènue, perquè es vegi on és el visualitzador
-                0, 1 -> if (ences) drawRect(col, Offset(x, y), Size(ampleCol, c)) else if (f == 0) drawRect(col.copy(alpha = 0.22f), Offset(x, y), Size(ampleCol, c))
-                2 -> if (ences) {                                            // LED: halo quadrat + LED
+                1 -> if (ences) {                                            // LCD: el segment i la seva ombra al vidre
+                    drawRect(col.copy(alpha = 0.20f), Offset(x + gap * 0.55f, y + gap * 0.55f), Size(ampleCol, c)); drawRect(col, Offset(x, y), Size(ampleCol, c))
+                } else if (f == 0) drawRect(col.copy(alpha = 0.22f), Offset(x, y), Size(ampleCol, c))
+                0 -> if (ences) drawRect(col, Offset(x, y), Size(ampleCol, c)) else if (f == 0) drawRect(col.copy(alpha = 0.22f), Offset(x, y), Size(ampleCol, c))
+                else -> if (ences) {                                         // LED: halo quadrat, LED i el punt de llum del mig
                     drawRect(col.copy(alpha = 0.22f), Offset(x - gap / 2f, y - gap / 2f), Size(c + gap, c + gap)); drawRect(col, Offset(x, y), Size(c, c))
+                    drawRect(Color.White.copy(alpha = 0.30f), Offset(x + c * 0.28f, y + c * 0.28f), Size(c * 0.44f, c * 0.44f))
                 } else if (f == 0) drawRect(col.copy(alpha = 0.22f), Offset(x, y), Size(c, c))
-                else -> if (ences) drawRect(col, Offset(x, y), Size(c, c)) else if (f == 0) drawRect(col.copy(alpha = 0.22f), Offset(x, y), Size(c, c))
             }
         }
         // pic: un bloc que s'aguanta i cau (en un to més clar)
@@ -204,11 +230,36 @@ private fun DrawScope.dibuixaBarres(m: Model, joc: Color, estil: Int, mirall: Bo
             val y = baseY - (pic + 1) * pas + gap / 2f
             drawRect(r[2], Offset(x, y), Size(ampleCol, c))
         }
-        // reflex (2020's): els primers blocs, de cap per avall i esvaïts
-        if (mirall) for (f in 0 until minOf(encesos, 4)) {
-            val y = baseY + gap + f * pas
-            drawRect(m.pintor.alcada(r, f / (files - 1f).coerceAtLeast(1f)).copy(alpha = 0.18f * (1f - f / 4f)), Offset(x, y), Size(c, c))
-        }
+    }
+}
+
+/**
+ * Època 2020's: barres llises amb les puntes rodones, degradat de baix a dalt, una llum suau al voltant, un punt que marca el pic i, amb `mirall`, el reflex que s'esvaeix.
+ * Quan no sona res queda una filera de punts. «Segons el canal»: una barra per canal.
+ */
+private fun DrawScope.barresLlises(m: Model, joc: Color, mirall: Boolean, alt: Float, top: Float, dtExt: Float) {
+    val petit = alt < 40.dp.toPx()
+    val canal = if (Vis.canal) RadioMotor.nivVis?.takeIf { it.isNotEmpty() } else null
+    val ideal = if (petit) 5.dp.toPx() else (alt / 14f).coerceIn(7.dp.toPx(), 11.dp.toPx())
+    val cols = (canal?.size ?: (size.width / ideal).toInt()).coerceIn(1, m.esp.maxCols)
+    val pas = minOf(size.width / cols, 34.dp.toPx())
+    val c = pas * 0.62f; val radi = CornerRadius(c / 2f)
+    val x0 = (size.width - cols * pas) / 2f + (pas - c) / 2f
+    val altBarra = if (mirall) alt * 0.78f else alt
+    val baix = top + altBarra; val sostre = top + c * 0.6f          // lloc per al punt del pic
+    val util = (baix - sostre - c).coerceAtLeast(1f)
+    val brut = canal ?: FreqUi.nivells(cols)
+    m.esp.avanca(brut, brut.size, cols, EstatRepro.actiu, if (dtExt >= 0f) dtExt else 1f / 60f, lineal = canal != null, directe = canal == null)
+    m.pintor.prepara(Vis.color, joc, M.fons, M.fosc, cols)
+    m.pintor.pinzells(sostre, baix, top + alt)
+    for (k in 0 until cols) {
+        val x = x0 + k * pas; val n = m.esp.niv[k]; val h = c + n * util
+        val p = m.pintor.pinzell(k, cols)
+        if (!petit && n > 0.02f) { val v = (pas - c) * 0.42f; drawRoundRect(p, Offset(x - v, baix - h - v), Size(c + 2 * v, h + 2 * v), CornerRadius(c / 2f + v), alpha = 0.20f) }
+        drawRoundRect(p, Offset(x, baix - h), Size(c, h), radi, alpha = 0.35f + 0.65f * (n * 6f).coerceAtMost(1f))
+        val yp = baix - c - m.esp.pic[k] * util - c * 0.6f
+        if (!petit && m.esp.pic[k] > n + 0.03f) drawCircle(m.pintor.de(k, cols)[2], c * 0.24f, Offset(x + c / 2f, yp), alpha = 0.9f)
+        if (mirall) { val hr = minOf(h * 0.35f, top + alt - baix - c * 0.35f); if (hr > c * 0.5f) drawRoundRect(m.pintor.pinzellReflex(k, cols), Offset(x, baix + c * 0.35f), Size(c, hr), radi) }
     }
 }
 
@@ -344,20 +395,16 @@ fun BarresIOnes(mod: Modifier, color: Color, compacte: Boolean = false) {
 
 // ---------------------------------------------------------------- indicador petit
 
-/** Indicador de la cançó que sona (llistes): quatre columnes de blocs quadrats que segueixen bandes de l'espectre. */
+/** Indicador de la cançó que sona (llistes): quatre barres llises que segueixen el so, de greus a aguts. */
 @Composable
 fun BarresMusica(color: Color, mida: Dp = 18.dp) {
+    val e = remember { EspectreVis(4) }
     Canvas(Modifier.size(mida)) {
         VisTick.v
-        val v = Espectre.valors
-        val bandes = intArrayOf(1, 4, 7, 10)
-        val actiu = EstatRepro.actiu
-        val files = 4
-        val c = size.width / 5.2f; val gap = c * 0.4f
-        for ((i, b) in bandes.withIndex()) {
-            val n = if (actiu) Math.round(EspectreVis.nivellDb(v[b.coerceIn(0, v.size - 1)]) * files).coerceIn(1, files) else 1
-            for (f in 0 until n) drawRect(color, Offset(i * (c + gap), size.height - (f + 1) * (c + gap) + gap), Size(c, c))
-        }
+        val v = FreqUi.nivells(4)
+        e.avanca(v, 4, 4, EstatRepro.actiu, 1f / 22f, directe = true)
+        val pas = size.width / 4f; val c = pas * 0.62f
+        for (i in 0 until 4) { val h = c + e.niv[i] * (size.height - c); drawRoundRect(color, Offset(i * pas + (pas - c) / 2f, size.height - h), Size(c, h), CornerRadius(c / 2f)) }
     }
 }
 

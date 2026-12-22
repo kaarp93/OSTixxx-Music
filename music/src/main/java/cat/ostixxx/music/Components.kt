@@ -45,6 +45,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
@@ -151,7 +153,8 @@ fun BotoIcona(cami: String, toc: () -> Unit, mod: Modifier = Modifier, mida: Dp 
 @Composable
 fun BotoPlay(sonant: Boolean, toc: () -> Unit, mod: Modifier = Modifier, mida: Dp = 72.dp, color: Color = M.accent, sobre: Color = M.sobreAccent) {
     val radi by animateFloatAsState(if (sonant) 30f else 50f, Moviment.expressiu(), label = "forma")
-    Box(mod.size(mida).clip(RoundedCornerShape(radi.toInt().coerceIn(0, 50))).background(color).botoAccessible(if (sonant) t("Pausa") else t("Reprodueix")).premsable(0.9f) { toc() }, contentAlignment = Alignment.Center) {
+    val forma = RoundedCornerShape(radi.toInt().coerceIn(0, 50))
+    Box(mod.size(mida).shadow(if (M.amoled) 0.dp else 14.dp, forma, ambientColor = color, spotColor = color).clip(forma).background(color).botoAccessible(if (sonant) t("Pausa") else t("Reprodueix")).premsable(0.9f) { toc() }, contentAlignment = Alignment.Center) {
         androidx.compose.animation.Crossfade(sonant, label = "play") { s -> Icona(if (s) CamiIcones.PAUSA else CamiIcones.PLAY, sobre, mida * 0.46f) }
     }
 }
@@ -294,7 +297,7 @@ fun Espai(alt: Dp) = Spacer(Modifier.height(alt))
 
 /**
  * Portada d'un àlbum: la de libretro o la icona de la ROM (les de 32x32 es veuen pixelades, sense suavitzar). Es carrega fora del fil principal (`Portades`) i,
- * mentre no hi és (o si no n'hi ha), es veu un degradat amb les inicials i una nota. La mida la dona `mod`.
+ * mentre no hi és (o si no n'hi ha), es veu un degradat amb un dibuix de píxels propi de cada joc (`PortadaFeta`). La mida la dona `mod`.
  */
 @Composable
 fun Portada(e: Emissora?, mod: Modifier, radi: Dp = Formes.petita) {
@@ -305,11 +308,7 @@ fun Portada(e: Emissora?, mod: Modifier, radi: Dp = Formes.petita) {
         val img = remember(bm) { bm.asImageBitmap() }
         Image(img, null, mod.clip(forma), contentScale = ContentScale.Crop, filterQuality = if (bm.width > 32) FilterQuality.Medium else FilterQuality.None)
     } else {
-        val nom = e?.let { it.iconaNom ?: it.vista } ?: "?"
-        val h = ((nom.hashCode() and 0x7fffffff) % 360).toFloat()
-        val fons = remember(h) { Brush.linearGradient(listOf(Color.hsv(h, 0.50f, 0.78f), Color.hsv((h + 40f) % 360f, 0.62f, 0.42f))) }
-        Box(mod.clip(forma).background(fons), contentAlignment = Alignment.Center) {
-            Icona(CamiIcones.NOTA, Color.White.copy(alpha = 0.85f), 28.dp)
-        }
+        val dib = remember(e?.nom) { PortadaFeta.de(e) }
+        Box(mod.clip(forma).background(dib.fons).drawBehind { dib.pinta(this) })
     }
 }

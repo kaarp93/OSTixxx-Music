@@ -190,7 +190,10 @@ internal class ModelConcert {
         val actiu = EstatRepro.actiu
         val v = Espectre.valors
         for (k in 0 until Espectre.N) esc[k] = v[k] * sens
-        esp.avanca(esc, Espectre.N, cols, actiu, dt)
+        // les barres, amb les freqüències de debò (`Freq`); la sensibilitat hi suma o resta decibels
+        val nv = FreqUi.nivells(cols.coerceIn(1, esp.maxCols)); val mes = 0.5f * Math.log10(sens.toDouble()).toFloat()
+        if (mes != 0f) for (k in nv.indices) if (nv[k] > 0f) nv[k] = (nv[k] + mes).coerceIn(0f, 1f)
+        esp.avanca(nv, nv.size, cols, actiu, dt, directe = true)
         val g = if (actiu) EspectreVis.nivellDb((esc[0] + esc[1] + esc[2]) / 3f) else 0f
         greusBrut = g
         greus += (g - greus) * (1f - Math.exp(-dt / 0.08).toFloat())
